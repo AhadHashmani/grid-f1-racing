@@ -161,13 +161,13 @@ export class Hud {
         <ol>
           <li><strong>Drag</strong> orange balls to bend corners</li>
           <li><strong style="color:#00d2be">Teal</strong> = start / finish</li>
-          <li>Or hit <strong>Random Layout</strong> for a fresh circuit</li>
-          <li>Then <strong>Train</strong> — watch every car learn together</li>
+          <li>Or hit <strong>Random Layout</strong> (<kbd>R</kbd>) for a fresh circuit</li>
+          <li>Then <strong>Train</strong> (<kbd>T</kbd>) — watch every car learn together</li>
         </ol>
         <div class="edit-coach-actions">
-          <button type="button" class="action-btn primary" data-action="start-train">Train on This Track</button>
+          <button type="button" class="action-btn primary" data-action="start-train" id="btn-edit-train">Train on This Track</button>
           <div class="edit-coach-secondary">
-            <button type="button" class="action-btn" data-action="random-track">Random Layout</button>
+            <button type="button" class="action-btn" data-action="random-track" id="btn-edit-random">Random Layout</button>
             <button type="button" class="action-btn" data-action="reset-track">Reset</button>
           </div>
         </div>

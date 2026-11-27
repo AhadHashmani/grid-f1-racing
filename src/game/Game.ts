@@ -102,6 +102,16 @@ export class Game {
         e.preventDefault();
         this.setMode("watch");
       }
+      // Edit shortcuts — reliable for automation when pointer hit-tests miss
+      if (this.mode === "edit" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.code === "KeyR") {
+          e.preventDefault();
+          this.handleAction("random-track");
+        } else if (e.code === "KeyT") {
+          e.preventDefault();
+          this.handleAction("start-train");
+        }
+      }
     });
 
     this.fitOverview();
