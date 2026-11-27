@@ -6,10 +6,15 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3847",
     "build": "tsc && vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 3847"
+    "preview": "vite preview --host 127.0.0.1 --port 3847",
+    "test:walls": "tsx scripts/probe-walls.mjs",
+    "test:tunnel": "tsx scripts/probe-tunnel.mjs",
+    "test:stress": "tsx scripts/stress-tracks.mjs",
+    "test:e2e": "node scripts/e2e-walls.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
+    "playwright": "^1.49.1",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2",
     "vite": "^8.3.6"

@@ -27,6 +27,19 @@ Open the URL Vite prints (default `http://127.0.0.1:3847`).
 | Jump to champion while training | `Space` (only after a lap) |
 | Build track | **1 · Build** → drag orange balls (teal = start/finish) |
 
+## Collision & performance
+
+Walls use continuous collision (substeps + swept samples + binary time-of-impact refine) so cars cannot phase through barriers at high speed. Training adapts sim steps to frame time, uses lightweight swarm meshes, and skips redundant wall re-projection when drawing.
+
+## Verify
+
+```bash
+npm run test:walls    # swarm never past driveHalf
+npm run test:tunnel   # high-speed rams stay clamped
+npm run test:stress   # train+race on default/random layouts
+npm run test:e2e      # Playwright: random maps + UI smoke
+```
+
 ## Stack
 
-Vite · TypeScript · Three.js
+Vite · TypeScript · Three.js · Playwright

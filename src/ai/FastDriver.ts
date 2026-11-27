@@ -147,30 +147,35 @@ export function driveWithFastBrain(
     out[2] = out[2] * (1 - assist) + pBrake * assist;
   }
 
-  // Sub-step analog move + wall clamp (same anti-tunnel idea as training)
+  // Sub-step + swept wall clamp (CCD-style — same anti-tunnel idea as training)
   const prefer = progress;
   const moveDist = Math.abs(car.speed) * dt + DRIVE.accel * dt * dt;
-  const subSteps = Math.max(1, Math.min(10, Math.ceil(moveDist / DRIVE.wallStep)));
+  const subSteps = Math.max(1, Math.min(12, Math.ceil(moveDist / DRIVE.wallStep)));
   const sdt = dt / subSteps;
   for (let s = 0; s < subSteps; s++) {
+    const x0 = car.position.x;
+    const z0 = car.position.z;
     car.applyAnalog(out[0], out[1], out[2], sdt);
     if (front < DRIVE.frontSlow) {
       car.speed = Math.min(car.speed, DRIVE.frontMin + front * DRIVE.frontScale);
     }
     if (fastTrack) {
-      const after = fastTrack.resolveWall(car.position.x, car.position.z, prefer);
+      const after = fastTrack.resolveMove(x0, z0, car.position.x, car.position.z, prefer);
       car.position.x = after.x;
       car.position.z = after.z;
       car.syncMesh();
-      if (after.hit && after.breach) {
-        // Breach past asphalt face: DNF so cars never phase through walls.
-        car.speed = 0;
-        car.alive = false;
-        car.setGhost(true);
-        car.lastProgress = after.progress;
-        return;
+      if (after.hit) {
+        // Any wall contact: clamp + scrub. Breach past asphalt: DNF.
+        car.speed *= after.breach ? 0 : 0.25;
+        if (after.breach) {
+          car.alive = false;
+          car.setGhost(true);
+          car.lastProgress = after.progress;
+          return;
+        }
       }
     } else if (track.resolveWall(car.position, car.lastProgress)) {
+      car.speed *= 0.25;
       car.syncMesh();
     }
   }

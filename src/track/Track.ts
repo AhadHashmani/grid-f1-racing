@@ -342,7 +342,7 @@ export class Track {
   private buildWallBody(side: number, half: number): THREE.Mesh {
     const n = this.samples.length;
     const inner = half;
-    const outer = half + 0.85;
+    const outer = half + DRIVE.wallDepth;
     const positions: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -379,7 +379,7 @@ export class Track {
     const n = this.samples.length;
     const y = 1.42;
     const inner = half;
-    const outer = half + 0.88;
+    const outer = half + DRIVE.wallDepth + 0.05;
     const positions: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i < n; i++) {

@@ -78,12 +78,19 @@ export class Car {
   }
 
   setGhost(ghost: boolean) {
+    if (this.translucent === ghost) return; // skip redundant material uploads (perf)
     this.translucent = ghost;
     for (const mat of this.baseOpacityMaterials) {
       mat.transparent = ghost;
       mat.opacity = ghost ? 0.35 : 1;
       mat.needsUpdate = true;
     }
+  }
+
+  /** Lightweight pose sync for swarm (no per-frame wobble math). */
+  syncMeshFast() {
+    this.mesh.position.set(this.position.x, 0.28, this.position.z);
+    this.mesh.rotation.set(0, this.yaw, 0);
   }
 
   syncMesh() {

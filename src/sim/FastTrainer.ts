@@ -274,15 +274,17 @@ export class FastTrainer {
     a.framesAlive += 1;
 
     const prev = a.progress;
-    // Sub-step translation so high-speed cars can't tunnel past the wall face.
+    // Sub-step + swept collision so high-speed cars can't tunnel past barriers.
     // Keep preferProgress fixed during substeps so wrap isn't eaten mid-step.
-    const moveDist = Math.abs(a.speed) * dt;
-    const subSteps = Math.max(1, Math.min(10, Math.ceil(moveDist / DRIVE.wallStep)));
+    const moveDist = Math.abs(a.speed) * dt + DRIVE.accel * dt * dt;
+    const subSteps = Math.max(1, Math.min(8, Math.ceil(moveDist / DRIVE.wallStep)));
     const sdt = dt / subSteps;
     for (let s = 0; s < subSteps; s++) {
-      a.x += Math.sin(a.yaw) * a.speed * sdt;
-      a.z += Math.cos(a.yaw) * a.speed * sdt;
-      const hit = this.track.resolveWall(a.x, a.z, prev);
+      const x0 = a.x;
+      const z0 = a.z;
+      const x1 = a.x + Math.sin(a.yaw) * a.speed * sdt;
+      const z1 = a.z + Math.cos(a.yaw) * a.speed * sdt;
+      const hit = this.track.resolveMove(x0, z0, x1, z1, prev);
       a.x = hit.x;
       a.z = hit.z;
       if (hit.hit) {

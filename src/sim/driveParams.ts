@@ -24,11 +24,15 @@ export const DRIVE = {
    * Half car width incl. front wing (~1.7 @ 1.05 scale).
    * Walls are impassable at asphaltEdge − this — body never crosses the face.
    */
-  carHalf: 1.05,
-  /** Max travel per collision sub-step — smaller = no tunneling. */
-  wallStep: 0.32,
+  carHalf: 1.2,
+  /** Max travel per collision sub-step — keep under ~half wall thickness (CCD research). */
+  wallStep: 0.18,
   /** Ray steps — finer = walls read earlier/clearer for the NN. */
   rayStep: 0.28,
+  /** Swept samples along each move segment (continuous collision). */
+  sweepSamples: 5,
+  /** Visual + physical barrier depth past asphalt face (thicker = less tunneling). */
+  wallDepth: 1.35,
 } as const;
 
 /** Driveable half-width (asphalt edge minus car body). */

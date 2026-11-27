@@ -17,7 +17,7 @@ export class Game {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private chase: ChaseCamera;
-  private clock = new THREE.Clock();
+  private lastFrameMs = performance.now();
   private track: Track;
   private editor: TrackEditor;
   private trainer = new Trainer();
@@ -38,6 +38,7 @@ export class Game {
   private finished = false;
   private overviewCenter = new THREE.Vector3(0, 0, 0);
   private anim = 0;
+  private frameCount = 0;
   private container: HTMLElement;
   private trackDirty = false;
   private leaderPulse = 0;
@@ -107,7 +108,46 @@ export class Game {
     this.editor.setEnabled(false);
     this.setCanvasInteractive(false);
     this.hud.setMode("menu");
+    this.exposeDebugApi();
     this.tick();
+  }
+
+  /** Playwright / probe harness — read swarm wall clearance without UI clicks. */
+  private exposeDebugApi() {
+    const self = this;
+    (window as unknown as { __grid?: object }).__grid = {
+      getMode: () => self.mode,
+      randomTrack: () => self.handleAction("random-track"),
+      startEdit: () => self.handleAction("start-edit"),
+      startTrain: () => self.handleAction("start-train"),
+      getTrainer: () => self.trainer,
+      getDriveTrack: () => self.driveTrack,
+      getTrackWidth: () => self.track.width,
+      /** Worst lateral past driveHalf among alive agents (≤0 means inside bounds). */
+      maxWallOvershoot() {
+        const ft = self.trainer.fast?.track ?? self.driveTrack;
+        const agents = self.trainer.fast?.agents;
+        if (!ft || !agents) return 0;
+        const limit = self.track.width * 0.5 - DRIVE.carHalf;
+        let worst = 0;
+        for (const a of agents) {
+          if (!a.alive) continue;
+          const p = ft.project(a.x, a.z, a.progress);
+          worst = Math.max(worst, Math.abs(p.lateral) - limit);
+        }
+        return worst;
+      },
+      snap() {
+        return {
+          mode: self.mode,
+          generation: self.trainer.generation,
+          alive: self.trainer.getAliveCount(),
+          best: self.trainer.bestScore,
+          overshoot: (window as unknown as { __grid: { maxWallOvershoot: () => number } }).__grid.maxWallOvershoot(),
+          fpsHint: self.frameCount > 0 ? self.anim / self.frameCount : 0,
+        };
+      },
+    };
   }
 
   /** Canvas only receives pointers in edit/race — never under menu/train overlays. */
@@ -385,32 +425,25 @@ export class Game {
       return;
     }
 
-    const ft = this.trainer.fast?.track ?? this.driveTrack;
+    // Agents are already wall-clamped in the sim — don't re-project every car every frame
     for (let i = 0; i < this.visualCars.length; i++) {
       const a = agents[i];
       const car = this.visualCars[i];
       if (!a) continue;
-      // Draw from the same clamped pose the sim uses — never past the wall face
-      if (ft) {
-        const pose = ft.resolveWall(a.x, a.z, a.progress);
-        car.position.set(pose.x, 0.35, pose.z);
-      } else {
-        car.position.set(a.x, 0.35, a.z);
-        this.track.resolveWall(car.position, a.progress);
-      }
+      car.position.set(a.x, 0.28, a.z);
       car.yaw = a.yaw;
       car.speed = a.speed;
       car.alive = a.alive;
       car.setGhost(!a.alive);
       car.mesh.visible = true;
       const isLeader = i === leader && a.alive;
-      // Mild leader pop only — large scale made wings pierce barriers
-      car.mesh.scale.setScalar(isLeader ? 1.12 + Math.sin(this.leaderPulse) * 0.03 : 1);
-      car.syncMesh();
+      car.mesh.scale.setScalar(isLeader ? 1.1 + Math.sin(this.leaderPulse) * 0.03 : 1);
+      car.syncMeshFast();
     }
 
+    // Sensor rays every other frame — big CPU win, still readable
     const lead = agents[leader];
-    if (lead?.alive) {
+    if (lead?.alive && (this.frameCount & 1) === 0) {
       senseForDisplay(
         lead.x,
         lead.z,
@@ -422,7 +455,7 @@ export class Game {
       );
       this.sensorRays.update(lead.x, 0.35, lead.z, lead.yaw, this.senseBuf);
       this.sensorRays.setVisible(true);
-    } else {
+    } else if (!lead?.alive) {
       this.sensorRays.setVisible(false);
     }
   }
@@ -437,9 +470,12 @@ export class Game {
 
   private tick = () => {
     requestAnimationFrame(this.tick);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const now = performance.now();
+    const dt = Math.min((now - this.lastFrameMs) / 1000, 0.05);
+    this.lastFrameMs = now;
     this.anim += dt;
     this.sessionTime += dt;
+    this.frameCount += 1;
 
     if (this.mode === "edit") {
       this.setEditCamera();
@@ -454,7 +490,7 @@ export class Game {
       );
       this.chase.camera.lookAt(this.overviewCenter);
     } else if (this.mode === "train") {
-      this.updateTraining();
+      this.updateTraining(dt);
       this.fitOverviewSoft();
     } else if (this.mode === "watch") {
       this.updateWatch(dt);
@@ -478,9 +514,11 @@ export class Game {
     this.chase.camera.lookAt(this.overviewCenter);
   }
 
-  private updateTraining() {
-    // Full swarm visible from overview — every simulation at once
-    const result = this.trainer.liveStep(4);
+  private updateTraining(dt: number) {
+    // Adaptive sim steps from measured frame time — fewer steps when the browser is taxed
+    const frameMs = dt * 1000;
+    const steps = frameMs > 28 ? 1 : frameMs > 20 ? 2 : 3;
+    const result = this.trainer.liveStep(Math.max(1, steps));
     this.syncVisualFromFast();
 
     if (result.justLapped) {
@@ -506,13 +544,34 @@ export class Game {
     if (!this.player || !this.rival || this.finished) return;
 
     const controls = this.input.getRacingControls();
-    // Sub-step player motion so race mode can't tunnel through barriers
+    // Sub-step + swept CCD so race mode can't tunnel through barriers
     const moveGuess = Math.abs(this.player.speed) * dt + DRIVE.accel * dt * dt;
-    const subs = Math.max(1, Math.min(10, Math.ceil(moveGuess / DRIVE.wallStep)));
+    const subs = Math.max(1, Math.min(12, Math.ceil(moveGuess / DRIVE.wallStep)));
     const sdt = dt / subs;
+    const ft = this.driveTrack;
     for (let s = 0; s < subs; s++) {
+      const x0 = this.player.position.x;
+      const z0 = this.player.position.z;
       this.player.applyControls(controls, sdt);
-      if (this.track.resolveWall(this.player.position, this.player.lastProgress)) {
+      if (ft) {
+        const after = ft.resolveMove(
+          x0,
+          z0,
+          this.player.position.x,
+          this.player.position.z,
+          this.player.lastProgress,
+        );
+        this.player.position.x = after.x;
+        this.player.position.z = after.z;
+        this.player.syncMesh();
+        if (after.hit) {
+          this.player.speed = 0;
+          this.player.alive = false;
+          this.player.setGhost(true);
+          this.player.lastProgress = after.progress;
+          break;
+        }
+      } else if (this.track.resolveWall(this.player.position, this.player.lastProgress)) {
         this.player.speed = 0;
         this.player.syncMesh();
         this.player.alive = false;

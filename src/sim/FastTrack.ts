@@ -230,6 +230,66 @@ export class FastTrack {
   }
 
   /**
+   * Swept move (continuous collision): walk the segment, then binary-refine
+   * the first impact so fast cars cannot tunnel between discrete steps.
+   * Research: substeps + CCD — keep per-sample travel < wall thickness.
+   */
+  resolveMove(
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    preferProgress?: number,
+  ): {
+    x: number;
+    z: number;
+    progress: number;
+    lateral: number;
+    hit: boolean;
+    breach: boolean;
+    tx: number;
+    tz: number;
+  } {
+    const samples = DRIVE.sweepSamples;
+    let last = this.resolveWall(x0, z0, preferProgress);
+    let lo = 0;
+    let hi = 1;
+    let firstHit: ReturnType<FastTrack["resolveWall"]> | null = null;
+    for (let i = 1; i <= samples; i++) {
+      const t = i / samples;
+      const x = x0 + (x1 - x0) * t;
+      const z = z0 + (z1 - z0) * t;
+      const hit = this.resolveWall(x, z, preferProgress ?? last.progress);
+      if (hit.hit) {
+        firstHit = hit;
+        hi = t;
+        lo = (i - 1) / samples;
+        break;
+      }
+      last = hit;
+      lo = t;
+    }
+    if (!firstHit) return last;
+
+    // Binary refine time-of-impact so we clamp at the wall face, not deep inside
+    let best = firstHit;
+    for (let k = 0; k < 4; k++) {
+      const mid = (lo + hi) * 0.5;
+      const x = x0 + (x1 - x0) * mid;
+      const z = z0 + (z1 - z0) * mid;
+      const hit = this.resolveWall(x, z, preferProgress ?? last.progress);
+      if (hit.hit) {
+        best = hit;
+        hi = mid;
+      } else {
+        last = hit;
+        lo = mid;
+      }
+    }
+    return best;
+  }
+
+  /**
    * Ray hits the asphalt/wall face (not a soft outer margin).
    * preferProgress keeps folded custom maps from snapping to the wrong ribbon.
    */
