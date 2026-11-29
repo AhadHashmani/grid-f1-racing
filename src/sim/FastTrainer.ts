@@ -446,7 +446,14 @@ export class FastTrainer {
       best.coach && best.laps >= 1
         ? FastBrain.centerlineSeed(FAST_INPUTS)
         : best.brain.clone();
-    this.distillChampion(this.champion, heavy ? (best.coach ? 12 : 8) : best.coach ? 6 : 4);
+    // Heavy race polish so the champion is a real threat vs the player
+    this.distillChampion(this.champion, heavy ? (best.coach ? 16 : 12) : best.coach ? 10 : 8);
+  }
+
+  /** Extra supervised hot-lap polish before a race (safe even if swarm is gone). */
+  polishChampionForRace(epochs = 14) {
+    if (!this.champion) return;
+    this.distillChampion(this.champion, epochs);
   }
 
   private finishGeneration() {

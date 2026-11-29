@@ -45,6 +45,11 @@ function fillSense(
   input[rays + 4] = Math.max(-1, Math.min(1, input[0] - input[rays - 1]));
 }
 
+export type DriveStyle = {
+  /** 0..1 — higher = hotter race pace (more throttle, later braking). */
+  aggression?: number;
+};
+
 /** Drive a visual Car with a FastBrain — prefer FastTrack sensing (same as training). */
 export function driveWithFastBrain(
   car: Car,
@@ -52,8 +57,10 @@ export function driveWithFastBrain(
   track: Track,
   dt: number,
   fastTrack?: FastTrack | null,
+  style: DriveStyle = {},
 ) {
   if (!car.alive) return;
+  const aggression = Math.max(0, Math.min(1, style.aggression ?? 0.35));
 
   let progress = 0;
   let lateral = 0;
@@ -148,13 +155,15 @@ export function driveWithFastBrain(
       car.position.z += (cen.z - car.position.z) * pull * 0.24;
     }
     const total = Math.max(fastTrack.totalLength, 1);
-    let look = Math.max(6, Math.min(17, 6 + car.speed * 0.42));
-    if (front < 0.5) look *= 0.45;
+    // Aggressive pace: longer look-ahead on open track, later brake points
+    const lookMax = 17 + aggression * 6;
+    let look = Math.max(6, Math.min(lookMax, 6 + car.speed * (0.42 + aggression * 0.18)));
+    if (front < 0.5 - aggression * 0.08) look *= 0.45;
     if (absLat > 0.38) look = Math.min(look, 7);
     const peek = fastTrack.sampleAtProgress(progress + 12 / total);
     const here = fastTrack.sampleAtProgress(progress);
     const turnDot = here.tx * peek.tx + here.tz * peek.tz;
-    if (turnDot < 0.8) look = Math.min(look, 8);
+    if (turnDot < 0.8) look = Math.min(look, 8 + aggression * 2);
     const target = fastTrack.sampleAtProgress(progress + look / total);
     const dx = target.x - car.position.x;
     const dz = target.z - car.position.z;
@@ -164,16 +173,28 @@ export function driveWithFastBrain(
     let pSteer = err * 1.55 - latN * 0.95;
     if (pSteer > 1) pSteer = 1;
     if (pSteer < -1) pSteer = -1;
+    const brakeFront = 0.28 - aggression * 0.06;
+    const brakeMid = 0.42 - aggression * 0.08;
     const pBrake =
-      front < 0.28 ? 0.85 : front < 0.42 || Math.abs(err) > 0.7 || turnDot < 0.75 ? 0.36 : 0.05;
+      front < brakeFront
+        ? 0.78 - aggression * 0.12
+        : front < brakeMid || Math.abs(err) > 0.75 || turnDot < 0.72
+          ? 0.28 - aggression * 0.1
+          : 0.02;
     const pThr =
-      front < 0.28 ? 0.2 : Math.abs(err) > 0.7 || turnDot < 0.75 ? 0.52 : Math.abs(err) > 0.35 ? 0.75 : 0.92;
+      front < brakeFront
+        ? 0.28 + aggression * 0.12
+        : Math.abs(err) > 0.75 || turnDot < 0.72
+          ? 0.62 + aggression * 0.18
+          : Math.abs(err) > 0.35
+            ? 0.82 + aggression * 0.12
+            : 0.96 + aggression * 0.04;
     // Floor of assist so distilled champions don't pancake on hairpins
     const assist = Math.min(
-      0.85,
-      0.48 + absLat * 0.48 + (front < 0.4 ? 0.2 : 0) + (turnDot < 0.8 ? 0.1 : 0),
+      0.92,
+      0.52 + absLat * 0.42 + (front < 0.4 ? 0.18 : 0) + (turnDot < 0.8 ? 0.1 : 0) + aggression * 0.12,
     );
-    out[0] = out[0] * (1 - assist) + pThr * assist;
+    out[0] = Math.min(1, out[0] * (1 - assist) + pThr * assist);
     out[1] = out[1] * (1 - assist) + pSteer * assist;
     out[2] = out[2] * (1 - assist) + pBrake * assist;
   }

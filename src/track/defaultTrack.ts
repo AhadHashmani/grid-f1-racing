@@ -65,9 +65,13 @@ function buildRacingLoop(
  * UI “Random Layout” — returns the next predestined, pre-tested circuit.
  * Not live-procedural: every pick is a known trainable racing loop.
  */
-export function nextPredestinedLayout(): { name: string; points: ControlPoint[] } {
+export function nextPredestinedLayout(): {
+  id: string;
+  name: string;
+  points: ControlPoint[];
+} {
   const c = pickPredestinedTrack();
-  return { name: c.name, points: c.points };
+  return { id: c.id, name: c.name, points: c.points };
 }
 
 /**

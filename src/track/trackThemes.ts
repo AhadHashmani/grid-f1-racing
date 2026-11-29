@@ -1,0 +1,218 @@
+/** Abstract neon circuit themes for curated / random layouts. */
+
+export type TrackTheme = {
+  id: string;
+  name: string;
+  sky: number;
+  fog: number;
+  fogNear: number;
+  fogFar: number;
+  ground: number;
+  road: number;
+  dash: number;
+  kerbA: number;
+  kerbB: number;
+  wall: number;
+  wallTop: number;
+  wallFace: number;
+  runoff: number;
+  accent: number;
+  emissive: number;
+  hemiSky: number;
+  hemiGround: number;
+  sun: number;
+  prop: number;
+};
+
+export const THEMES: Record<string, TrackTheme> = {
+  aurora: {
+    id: "aurora",
+    name: "Aurora",
+    sky: 0x061018,
+    fog: 0x061018,
+    fogNear: 90,
+    fogFar: 210,
+    ground: 0x07141c,
+    road: 0x0c141c,
+    dash: 0x7ef9ff,
+    kerbA: 0x00f5d4,
+    kerbB: 0xff4d9d,
+    wall: 0x1a3344,
+    wallTop: 0x2a6b7c,
+    wallFace: 0x00e5ff,
+    runoff: 0x0a1c24,
+    accent: 0x7ef9ff,
+    emissive: 0x00c2d6,
+    hemiSky: 0x6ad4ff,
+    hemiGround: 0x102028,
+    sun: 0xa8f0ff,
+    prop: 0x1de4c5,
+  },
+  ridge: {
+    id: "ridge",
+    name: "Ridge",
+    sky: 0x100818,
+    fog: 0x100818,
+    fogNear: 85,
+    fogFar: 200,
+    ground: 0x140a1c,
+    road: 0x16101e,
+    dash: 0xff9f1c,
+    kerbA: 0xff6b35,
+    kerbB: 0xc77dff,
+    wall: 0x2a1838,
+    wallTop: 0x4a2860,
+    wallFace: 0xff7a18,
+    runoff: 0x180e22,
+    accent: 0xff9f1c,
+    emissive: 0xd45cff,
+    hemiSky: 0xffb86b,
+    hemiGround: 0x1a0e24,
+    sun: 0xffd0a0,
+    prop: 0xc77dff,
+  },
+  canyon: {
+    id: "canyon",
+    name: "Canyon",
+    sky: 0x120a08,
+    fog: 0x120a08,
+    fogNear: 80,
+    fogFar: 195,
+    ground: 0x1a100c,
+    road: 0x1c1210,
+    dash: 0xffd166,
+    kerbA: 0xff5e5b,
+    kerbB: 0xffd166,
+    wall: 0x3a2418,
+    wallTop: 0x5c3824,
+    wallFace: 0xff6b4a,
+    runoff: 0x1e140e,
+    accent: 0xff8c42,
+    emissive: 0xff5e5b,
+    hemiSky: 0xffc9a0,
+    hemiGround: 0x20140e,
+    sun: 0xffe0c0,
+    prop: 0xff8c42,
+  },
+  harbor: {
+    id: "harbor",
+    name: "Harbor",
+    sky: 0x050e18,
+    fog: 0x050e18,
+    fogNear: 95,
+    fogFar: 220,
+    ground: 0x071018,
+    road: 0x0a121c,
+    dash: 0x90e0ef,
+    kerbA: 0x00b4d8,
+    kerbB: 0x48cae4,
+    wall: 0x123040,
+    wallTop: 0x1a4a5c,
+    wallFace: 0x00d4ff,
+    runoff: 0x081420,
+    accent: 0x48cae4,
+    emissive: 0x0096c7,
+    hemiSky: 0x90e0ef,
+    hemiGround: 0x0a1820,
+    sun: 0xd0f4ff,
+    prop: 0x00b4d8,
+  },
+  summit: {
+    id: "summit",
+    name: "Summit",
+    sky: 0x080c14,
+    fog: 0x080c14,
+    fogNear: 88,
+    fogFar: 205,
+    ground: 0x0c1018,
+    road: 0x10141c,
+    dash: 0xe8f1ff,
+    kerbA: 0x5e7ce2,
+    kerbB: 0xf8f9fa,
+    wall: 0x1c2434,
+    wallTop: 0x2c3c58,
+    wallFace: 0x7aa2ff,
+    runoff: 0x0e1420,
+    accent: 0xa8c0ff,
+    emissive: 0x5e7ce2,
+    hemiSky: 0xb8c8ff,
+    hemiGround: 0x101420,
+    sun: 0xe8f0ff,
+    prop: 0x7aa2ff,
+  },
+  delta: {
+    id: "delta",
+    name: "Delta",
+    sky: 0x06140e,
+    fog: 0x06140e,
+    fogNear: 90,
+    fogFar: 210,
+    ground: 0x081810,
+    road: 0x0c1812,
+    dash: 0xb8f2e6,
+    kerbA: 0x2dd4a8,
+    kerbB: 0x86efac,
+    wall: 0x143428,
+    wallTop: 0x1e4c38,
+    wallFace: 0x34d399,
+    runoff: 0x0a1c14,
+    accent: 0x6ee7b7,
+    emissive: 0x10b981,
+    hemiSky: 0xa7f3d0,
+    hemiGround: 0x0e1c14,
+    sun: 0xd1fae5,
+    prop: 0x34d399,
+  },
+  mirage: {
+    id: "mirage",
+    name: "Mirage",
+    sky: 0x140c08,
+    fog: 0x140c08,
+    fogNear: 75,
+    fogFar: 190,
+    ground: 0x1a120a,
+    road: 0x1c1410,
+    dash: 0xffe6a7,
+    kerbA: 0xf4a261,
+    kerbB: 0xe9c46a,
+    wall: 0x3a2818,
+    wallTop: 0x5a3c20,
+    wallFace: 0xffb703,
+    runoff: 0x1e160c,
+    accent: 0xffb703,
+    emissive: 0xf4a261,
+    hemiSky: 0xffe0b0,
+    hemiGround: 0x20160c,
+    sun: 0xfff0d0,
+    prop: 0xe9c46a,
+  },
+  volt: {
+    id: "volt",
+    name: "Volt",
+    sky: 0x080c08,
+    fog: 0x080c08,
+    fogNear: 85,
+    fogFar: 200,
+    ground: 0x0c1408,
+    road: 0x10180c,
+    dash: 0xd4ff00,
+    kerbA: 0xa3e635,
+    kerbB: 0x22d3ee,
+    wall: 0x1a2a10,
+    wallTop: 0x2a4418,
+    wallFace: 0xc8ff00,
+    runoff: 0x101808,
+    accent: 0xd4ff00,
+    emissive: 0x84cc16,
+    hemiSky: 0xd9f99d,
+    hemiGround: 0x101808,
+    sun: 0xf0ffc8,
+    prop: 0xa3e635,
+  },
+};
+
+export const DEFAULT_THEME = THEMES.summit;
+
+export function themeForCircuit(id: string): TrackTheme {
+  return THEMES[id] ?? DEFAULT_THEME;
+}

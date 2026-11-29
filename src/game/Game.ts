@@ -11,6 +11,7 @@ import { DRIVE } from "../sim/driveParams";
 import { Track } from "../track/Track";
 import { TrackEditor } from "../track/TrackEditor";
 import { DEFAULT_CONTROL_POINTS, nextPredestinedLayout } from "../track/defaultTrack";
+import { DEFAULT_THEME, themeForCircuit, type TrackTheme } from "../track/trackThemes";
 import { Hud, type GameMode } from "../ui/Hud";
 
 export class Game {
@@ -47,6 +48,11 @@ export class Game {
   /** Same geometry the brains trained on — used for race/watch sensing. */
   private driveTrack: FastTrack | null = null;
   private colors = [0xe10600, 0x00d2be, 0xff8700, 0x3b82f6, 0xa855f7, 0xf43f5e, 0x22c55e, 0xeab308];
+  private worldRoot = new THREE.Group();
+  private groundMesh: THREE.Mesh | null = null;
+  private hemiLight: THREE.HemisphereLight | null = null;
+  private sunLight: THREE.DirectionalLight | null = null;
+  private arenaProps = new THREE.Group();
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -171,30 +177,94 @@ export class Game {
   }
 
   private buildWorld() {
-    this.scene.background = new THREE.Color(0x0b1020);
-    this.scene.fog = new THREE.Fog(0x0b1020, 100, 220);
+    this.scene.add(this.worldRoot);
+    this.hemiLight = new THREE.HemisphereLight(0x9eb7ff, 0x1a1510, 1.05);
+    this.worldRoot.add(this.hemiLight);
 
-    const hemi = new THREE.HemisphereLight(0x9eb7ff, 0x1a1510, 1.05);
-    this.scene.add(hemi);
+    this.sunLight = new THREE.DirectionalLight(0xfff2dd, 0.95);
+    this.sunLight.position.set(40, 70, 20);
+    this.worldRoot.add(this.sunLight);
 
-    const sun = new THREE.DirectionalLight(0xfff2dd, 0.95);
-    sun.position.set(40, 70, 20);
-    this.scene.add(sun);
-
-    const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(160, 32),
+    this.groundMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(170, 48),
       new THREE.MeshLambertMaterial({ color: 0x152012 }),
     );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.02;
-    this.scene.add(ground);
+    this.groundMesh.rotation.x = -Math.PI / 2;
+    this.groundMesh.position.y = -0.02;
+    this.worldRoot.add(this.groundMesh);
+    this.worldRoot.add(this.arenaProps);
 
-    const towerMat = new THREE.MeshLambertMaterial({ color: 0x2a3140 });
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2;
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(2.2, 18, 2.2), towerMat);
-      tower.position.set(Math.cos(ang) * 95, 9, Math.sin(ang) * 95);
-      this.scene.add(tower);
+    this.applyTheme(DEFAULT_THEME);
+  }
+
+  /** Abstract arena lighting + sky for the active circuit theme. */
+  private applyTheme(theme: TrackTheme) {
+    this.scene.background = new THREE.Color(theme.sky);
+    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(theme.hemiSky);
+      this.hemiLight.groundColor.setHex(theme.hemiGround);
+    }
+    if (this.sunLight) this.sunLight.color.setHex(theme.sun);
+    if (this.groundMesh) {
+      const mat = this.groundMesh.material as THREE.MeshLambertMaterial;
+      mat.color.setHex(theme.ground);
+      mat.emissive = new THREE.Color(theme.emissive);
+      mat.emissiveIntensity = 0.05;
+      mat.needsUpdate = true;
+    }
+    this.track.setTheme(theme);
+    this.rebuildArenaProps(theme);
+  }
+
+  private rebuildArenaProps(theme: TrackTheme) {
+    while (this.arenaProps.children.length) {
+      const child = this.arenaProps.children[0];
+      this.arenaProps.remove(child);
+      child.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+          else (mesh.material as THREE.Material).dispose();
+        }
+      });
+    }
+
+    const mat = new THREE.MeshLambertMaterial({
+      color: theme.prop,
+      emissive: new THREE.Color(theme.emissive),
+      emissiveIntensity: 0.55,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const accent = new THREE.MeshLambertMaterial({
+      color: theme.accent,
+      emissive: new THREE.Color(theme.accent),
+      emissiveIntensity: 0.8,
+    });
+
+    // Outer monolith ring
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const h = 14 + (i % 3) * 5;
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.6, h, 1.6), mat);
+      tower.position.set(Math.cos(ang) * 98, h * 0.5, Math.sin(ang) * 98);
+      tower.rotation.y = ang;
+      this.arenaProps.add(tower);
+
+      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), accent);
+      orb.position.set(Math.cos(ang) * 98, h + 2.2, Math.sin(ang) * 98);
+      this.arenaProps.add(orb);
+    }
+
+    // Floating geometric discs
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2 + 0.4;
+      const disc = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.18, 6, 32), accent);
+      disc.position.set(Math.cos(ang) * 72, 10 + i * 1.4, Math.sin(ang) * 72);
+      disc.rotation.set(Math.PI / 2.4, ang, 0.2);
+      this.arenaProps.add(disc);
     }
   }
 
@@ -252,6 +322,7 @@ export class Game {
         break;
       case "reset-track":
         this.editor.resetToDefault(DEFAULT_CONTROL_POINTS);
+        this.applyTheme(DEFAULT_THEME);
         this.checkpoints = this.track.getCheckpointProgresses();
         this.trackDirty = true;
         this.trainer.setTrackHash(this.track.hashLayout());
@@ -262,9 +333,10 @@ export class Game {
         this.hud.showBanner("TRACK RESET");
         break;
       case "random-track": {
-        // Predestined circuit (pre-tested) → jump straight into swarm training
+        // Predestined abstract circuit (pre-tested) → jump straight into swarm training
         const layout = nextPredestinedLayout();
         this.editor.resetToDefault(layout.points);
+        this.applyTheme(themeForCircuit(layout.id));
         this.checkpoints = this.track.getCheckpointProgresses();
         this.trackDirty = true;
         this.trainer.setTrackHash(this.track.hashLayout());
@@ -273,7 +345,7 @@ export class Game {
         this.refreshDriveTrack();
         this.refreshReadyState();
         this.fitOverview();
-        this.hud.showBanner(`${layout.name.toUpperCase()} · TRAINING`, 2400);
+        this.hud.showBanner(`${layout.name.toUpperCase()} · ABSTRACT`, 2400);
         this.beginTraining(true);
         break;
       }
@@ -415,16 +487,30 @@ export class Game {
       return;
     }
 
-    this.player = new Car(0xe10600, DRIVE.maxSpeed * 1.05, DRIVE.rotSpeed, DRIVE.accel);
-    this.rival = new Car(0x00d2be, DRIVE.maxSpeed, DRIVE.rotSpeed, DRIVE.accel);
-    this.rivalBrain = brain.clone();
+    // Extra race polish so the champion hits peak pace before lights out
+    if (this.trainer.fast) {
+      this.trainer.fast.polishChampionForRace(14);
+      if (this.trainer.fast.champion) this.trainer.champion = this.trainer.fast.champion.clone();
+    }
+    this.rivalBrain = (this.trainer.champion ?? brain).clone();
+
+    // Player is fair; rival is the faster race machine
+    this.player = new Car(0xe10600, DRIVE.maxSpeed, DRIVE.rotSpeed, DRIVE.accel);
+    this.rival = new Car(
+      0x00d2be,
+      DRIVE.maxSpeed * 1.22,
+      DRIVE.rotSpeed * 1.06,
+      DRIVE.accel * 1.18,
+    );
     this.player.reset(this.track, -1);
     this.rival.reset(this.track, 1);
+    // Small roll so the bot doesn't get boxed at the lights
+    this.rival.speed = 4.5;
     this.raceLaps = 2;
     this.carGroup.add(this.player.mesh, this.rival.mesh);
     this.chase.reset();
     this.chase.update(this.player, 1);
-    this.hud.showBanner("LIGHTS OUT");
+    this.hud.showBanner("LIGHTS OUT · BEAT THE BOT");
   }
 
   private clearCars() {
@@ -531,6 +617,13 @@ export class Game {
       this.updateRace(dt);
     }
 
+    // Soft motion on abstract arena props
+    for (let i = 0; i < this.arenaProps.children.length; i++) {
+      const obj = this.arenaProps.children[i];
+      if (i % 3 === 0) obj.rotation.y += dt * 0.35;
+      else if (i % 3 === 1) obj.rotation.z += dt * 0.22;
+    }
+
     this.updateHud();
     this.renderer.render(this.scene, this.chase.camera);
   };
@@ -578,7 +671,9 @@ export class Game {
 
   private updateWatch(dt: number) {
     if (!this.watchCar || !this.watchBrain) return;
-    driveWithFastBrain(this.watchCar, this.watchBrain, this.track, dt, this.driveTrack);
+    driveWithFastBrain(this.watchCar, this.watchBrain, this.track, dt, this.driveTrack, {
+      aggression: 0.7,
+    });
     this.watchCar.updateRaceProgress(this.track, this.checkpoints, Math.floor(this.sessionTime * 60), false);
     if (!this.watchCar.alive || this.watchCar.lapCount >= 1) {
       this.watchCar.reset(this.track, 0);
@@ -629,8 +724,16 @@ export class Game {
     this.player.updateRaceProgress(this.track, this.checkpoints, Math.floor(this.sessionTime * 60), false);
 
     if (this.rival.alive && this.rivalBrain) {
-      driveWithFastBrain(this.rival, this.rivalBrain, this.track, dt, this.driveTrack);
+      driveWithFastBrain(this.rival, this.rivalBrain, this.track, dt, this.driveTrack, {
+        aggression: 0.88,
+      });
       this.rival.updateRaceProgress(this.track, this.checkpoints, Math.floor(this.sessionTime * 60), false);
+    } else if (this.rival && !this.rival.alive && this.rivalBrain) {
+      // Soft recovery — keep lap tally, respawn so the fight stays competitive
+      const laps = this.rival.lapCount;
+      this.rival.reset(this.track, 1);
+      this.rival.lapCount = laps;
+      this.rival.speed = 7;
     }
 
     if (!this.player.alive) {

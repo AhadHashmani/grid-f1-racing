@@ -4,11 +4,11 @@ Build a circuit, watch a full swarm of neural cars learn it, then race the champ
 
 ## How to play
 
-1. **Build** — drag orange balls (or hit Random Layout) to shape the track  
+1. **Build** — drag orange balls (or hit **Random Layout**) to shape the track  
 2. **Train** — watch every simulation car learn together from a wide overview  
-3. **Race** — unlocks after a bot finishes a lap; you (red) vs champion (teal)
+3. **Race** — unlocks after a bot finishes a lap; you (red) vs a faster polished champion (teal)
 
-Race and Watch stay locked until training produces a champion for the current layout. Changing the track clears the champion so you retrain on what you see.
+Random Layout cycles eight abstract neon circuits (Aurora, Ridge, Canyon…). The champion gets hot-lap polish and a pace edge so beating it is the challenge.
 
 ## Run locally
 

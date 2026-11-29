@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DRIVE, driveHalf, wallFace } from "../sim/driveParams";
 import { DEFAULT_CONTROL_POINTS, TRACK_SAMPLES, TRACK_WIDTH } from "./defaultTrack";
+import { DEFAULT_THEME, type TrackTheme } from "./trackThemes";
 
 export type ControlPoint = { x: number; z: number };
 
@@ -14,6 +15,7 @@ export type TrackSample = {
 export class Track {
   controlPoints: ControlPoint[];
   width: number;
+  theme: TrackTheme = DEFAULT_THEME;
   samples: TrackSample[] = [];
   totalLength = 0;
   meshGroup = new THREE.Group();
@@ -30,6 +32,11 @@ export class Track {
 
   setControlPoints(points: ControlPoint[]) {
     this.controlPoints = points.map((p) => ({ ...p }));
+    this.rebuild();
+  }
+
+  setTheme(theme: TrackTheme) {
+    this.theme = theme;
     this.rebuild();
   }
 
@@ -152,17 +159,22 @@ export class Track {
     roadGeo.setIndex(indices);
     roadGeo.computeVertexNormals();
 
-    const roadMat = new THREE.MeshLambertMaterial({ color: 0x1a1d24 });
+    const theme = this.theme;
+    const roadMat = new THREE.MeshLambertMaterial({
+      color: theme.road,
+      emissive: new THREE.Color(theme.emissive),
+      emissiveIntensity: 0.08,
+    });
     this.roadMesh = new THREE.Mesh(roadGeo, roadMat);
     this.meshGroup.add(this.roadMesh);
 
     const dummy = new THREE.Object3D();
 
-    // Center dashes — one InstancedMesh
+    // Neon center dashes
     const dashCount = Math.ceil(this.samples.length / 4);
     const dashes = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.18, 0.04, 1.4),
-      new THREE.MeshBasicMaterial({ color: 0xf0f0f0 }),
+      new THREE.BoxGeometry(0.22, 0.05, 1.55),
+      new THREE.MeshBasicMaterial({ color: theme.dash }),
       dashCount,
     );
     let di = 0;
@@ -176,17 +188,25 @@ export class Track {
     dashes.instanceMatrix.needsUpdate = true;
     this.meshGroup.add(dashes);
 
-    // Kerbs flush with asphalt edge — dense red/white so the boundary reads clearly
+    // Abstract dual-tone kerbs
     const kerbStep = 1;
     const kerbPerSide = Math.ceil(this.samples.length / kerbStep);
     const kerbRed = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.7, 0.16, 1.15),
-      new THREE.MeshLambertMaterial({ color: 0xe10600 }),
+      new THREE.BoxGeometry(0.7, 0.18, 1.15),
+      new THREE.MeshLambertMaterial({
+        color: theme.kerbA,
+        emissive: new THREE.Color(theme.kerbA),
+        emissiveIntensity: 0.35,
+      }),
       kerbPerSide * 2,
     );
     const kerbWhite = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.7, 0.16, 1.15),
-      new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }),
+      new THREE.BoxGeometry(0.7, 0.18, 1.15),
+      new THREE.MeshLambertMaterial({
+        color: theme.kerbB,
+        emissive: new THREE.Color(theme.kerbB),
+        emissiveIntensity: 0.28,
+      }),
       kerbPerSide * 2,
     );
     let ri = 0;
@@ -220,23 +240,27 @@ export class Track {
     this.meshGroup.add(this.buildWallFaceStripe(1, half));
     this.meshGroup.add(this.buildWallFaceStripe(-1, half));
 
-    // Short posts outside the wall — never on the racing surface
+    // Abstract neon pylons outside the wall
     const postStep = 3;
     const postCount = Math.ceil(this.samples.length / postStep) * 2;
     const posts = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.28, 1.65, 0.28),
-      new THREE.MeshLambertMaterial({ color: 0x6e7684 }),
+      new THREE.BoxGeometry(0.22, 2.4, 0.22),
+      new THREE.MeshLambertMaterial({
+        color: theme.prop,
+        emissive: new THREE.Color(theme.emissive),
+        emissiveIntensity: 0.55,
+      }),
       postCount,
     );
     let postI = 0;
     for (let side = -1; side <= 1; side += 2) {
       for (let i = 0; i < this.samples.length; i += postStep) {
         const s = this.samples[i];
-        const pos = s.position.clone().addScaledVector(s.normal, side * (half + 0.72));
-        // Skip if this post would sit on asphalt of another segment
+        const pos = s.position.clone().addScaledVector(s.normal, side * (half + 0.85));
         if (this.project(pos).onTrack) continue;
-        dummy.position.copy(pos).setY(0.82);
-        dummy.rotation.set(0, 0, 0);
+        dummy.position.copy(pos).setY(1.2);
+        dummy.rotation.set(0, (i * 0.17) % Math.PI, 0);
+        dummy.scale.set(1, 0.85 + ((i * 7) % 5) * 0.08, 1);
         dummy.updateMatrix();
         posts.setMatrixAt(postI++, dummy.matrix);
       }
@@ -244,6 +268,9 @@ export class Track {
     posts.count = postI;
     posts.instanceMatrix.needsUpdate = true;
     this.meshGroup.add(posts);
+
+    // Floating abstract rings / shards for atmosphere (off-track only)
+    this.meshGroup.add(this.buildAbstractProps(half, theme));
 
     // Finish / start stripe
     const start = this.samples[0];
@@ -307,7 +334,7 @@ export class Track {
     return `${parts.join("|")}|w${this.width.toFixed(1)}`;
   }
 
-  /** Dark gravel band outside the wall so off-track is visually distinct. */
+  /** Soft runoff band outside the wall. */
   private buildRunoffRibbon(side: number, half: number): THREE.Mesh {
     const n = this.samples.length;
     const inner = half + 0.05;
@@ -334,7 +361,10 @@ export class Track {
     geo.computeVertexNormals();
     return new THREE.Mesh(
       geo,
-      new THREE.MeshLambertMaterial({ color: 0x2a2e26, side: THREE.DoubleSide }),
+      new THREE.MeshLambertMaterial({
+        color: this.theme.runoff,
+        side: THREE.DoubleSide,
+      }),
     );
   }
 
@@ -370,11 +400,16 @@ export class Track {
     geo.computeVertexNormals();
     return new THREE.Mesh(
       geo,
-      new THREE.MeshLambertMaterial({ color: 0xb4bbc6, side: THREE.DoubleSide }),
+      new THREE.MeshLambertMaterial({
+        color: this.theme.wall,
+        emissive: new THREE.Color(this.theme.emissive),
+        emissiveIntensity: 0.12,
+        side: THREE.DoubleSide,
+      }),
     );
   }
 
-  /** Wide horizontal top of the barrier — unmistakable from the overview cam. */
+  /** Wide horizontal top of the barrier. */
   private buildWallTopDeck(side: number, half: number): THREE.Mesh {
     const n = this.samples.length;
     const y = 1.42;
@@ -402,11 +437,16 @@ export class Track {
     geo.computeVertexNormals();
     return new THREE.Mesh(
       geo,
-      new THREE.MeshLambertMaterial({ color: 0xd7dde6, side: THREE.DoubleSide }),
+      new THREE.MeshLambertMaterial({
+        color: this.theme.wallTop,
+        emissive: new THREE.Color(this.theme.accent),
+        emissiveIntensity: 0.22,
+        side: THREE.DoubleSide,
+      }),
     );
   }
 
-  /** Bright inner face stripe at asphalt edge — reads as the hard wall line. */
+  /** Neon inner face stripe at asphalt edge. */
   private buildWallFaceStripe(side: number, half: number): THREE.Mesh {
     const n = this.samples.length;
     const positions: number[] = [];
@@ -429,8 +469,48 @@ export class Track {
     geo.computeVertexNormals();
     return new THREE.Mesh(
       geo,
-      new THREE.MeshLambertMaterial({ color: 0xff8700, side: THREE.DoubleSide }),
+      new THREE.MeshLambertMaterial({
+        color: this.theme.wallFace,
+        emissive: new THREE.Color(this.theme.wallFace),
+        emissiveIntensity: 0.65,
+        side: THREE.DoubleSide,
+      }),
     );
+  }
+
+  /** Floating rings + shards around the circuit — abstract arena vibe. */
+  private buildAbstractProps(half: number, theme: TrackTheme): THREE.Group {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshLambertMaterial({
+      color: theme.prop,
+      emissive: new THREE.Color(theme.emissive),
+      emissiveIntensity: 0.7,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const ringGeo = new THREE.TorusGeometry(3.2, 0.12, 6, 28);
+    const shardGeo = new THREE.ConeGeometry(0.55, 4.2, 4);
+    const n = this.samples.length;
+    const step = Math.max(8, Math.floor(n / 10));
+    for (let i = 0; i < n; i += step) {
+      const s = this.samples[i];
+      const side = i % (step * 2) === 0 ? 1 : -1;
+      const base = s.position.clone().addScaledVector(s.normal, side * (half + 8 + (i % 5)));
+      if (this.project(base).onTrack) continue;
+
+      if ((i / step) % 2 === 0) {
+        const ring = new THREE.Mesh(ringGeo, mat);
+        ring.position.copy(base).setY(4.5 + (i % 3));
+        ring.rotation.set(Math.PI / 2, s.tangent.x * 0.3, (i * 0.2) % Math.PI);
+        group.add(ring);
+      } else {
+        const shard = new THREE.Mesh(shardGeo, mat);
+        shard.position.copy(base).setY(2.4);
+        shard.rotation.set(0.15, (i * 0.37) % Math.PI, 0.1);
+        group.add(shard);
+      }
+    }
+    return group;
   }
 
   /**
