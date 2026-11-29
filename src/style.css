@@ -201,6 +201,13 @@ canvas {
   align-items: center;
 }
 
+.action-btn.locked,
+.action-btn:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
 .mode-bar button.locked {
   opacity: 0.4;
   border-style: dashed;

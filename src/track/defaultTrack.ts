@@ -1,5 +1,8 @@
 import type { ControlPoint } from "./Track";
+import { pickPredestinedTrack } from "./curatedTracks";
 import { isCleanLayout, sanitizeControlPoints } from "./layoutSanitize";
+
+export { CURATED_CIRCUITS, pickPredestinedTrack } from "./curatedTracks";
 
 /** Default F1-inspired closed circuit control points (XZ plane). */
 export const DEFAULT_CONTROL_POINTS: ControlPoint[] = [
@@ -59,8 +62,17 @@ function buildRacingLoop(
 }
 
 /**
- * Procedural closed circuit that looks like a real track:
- * single loop, no self-crosses, no pinched ribbons.
+ * UI “Random Layout” — returns the next predestined, pre-tested circuit.
+ * Not live-procedural: every pick is a known trainable racing loop.
+ */
+export function nextPredestinedLayout(): { name: string; points: ControlPoint[] } {
+  const c = pickPredestinedTrack();
+  return { name: c.name, points: c.points };
+}
+
+/**
+ * Procedural closed circuit for probes/tests (seeded).
+ * Production Random Layout uses {@link nextPredestinedLayout} instead.
  */
 export function generateRandomTrack(seed = Date.now()): ControlPoint[] {
   let s = seed >>> 0;

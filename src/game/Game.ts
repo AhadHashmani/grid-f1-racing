@@ -10,7 +10,7 @@ import { FastTrack } from "../sim/FastTrack";
 import { DRIVE } from "../sim/driveParams";
 import { Track } from "../track/Track";
 import { TrackEditor } from "../track/TrackEditor";
-import { DEFAULT_CONTROL_POINTS, generateRandomTrack } from "../track/defaultTrack";
+import { DEFAULT_CONTROL_POINTS, nextPredestinedLayout } from "../track/defaultTrack";
 import { Hud, type GameMode } from "../ui/Hud";
 
 export class Game {
@@ -130,10 +130,10 @@ export class Game {
       randomTrack: () => self.handleAction("random-track"),
       startEdit: () => self.handleAction("start-edit"),
       startTrain: () => self.handleAction("start-train"),
-      skipTrain: () => self.handleAction("skip-train"),
       fastLearn: () => self.handleAction("fast-learn"),
       isRaceReady: () => self.hasTrainedChampion(),
-      trainingProgress: () => self.trainer.trainingProgress(),
+      trainingProgress: () =>
+        self.hasTrainedChampion() ? 1 : self.trainer.trainingProgress(),
       getTrainer: () => self.trainer,
       getDriveTrack: () => self.driveTrack,
       getTrackWidth: () => self.track.width,
@@ -262,17 +262,19 @@ export class Game {
         this.hud.showBanner("TRACK RESET");
         break;
       case "random-track": {
-        const pts = generateRandomTrack();
-        this.editor.resetToDefault(pts);
+        // Predestined circuit (pre-tested) → jump straight into swarm training
+        const layout = nextPredestinedLayout();
+        this.editor.resetToDefault(layout.points);
         this.checkpoints = this.track.getCheckpointProgresses();
         this.trackDirty = true;
         this.trainer.setTrackHash(this.track.hashLayout());
         this.trainer.champion = null;
+        this.trainer.fastLearn = false;
         this.refreshDriveTrack();
         this.refreshReadyState();
         this.fitOverview();
-        this.setEditCamera();
-        this.hud.showBanner(`RANDOM · ${pts.length} NODES`);
+        this.hud.showBanner(`${layout.name.toUpperCase()} · TRAINING`, 2400);
+        this.beginTraining(true);
         break;
       }
       case "retrain-fresh":
@@ -288,43 +290,6 @@ export class Game {
           1800,
         );
         break;
-      case "skip-train":
-        this.skipToRace();
-        break;
-    }
-  }
-
-  /** Headless train until a lap, then open Race — skip watching the swarm. */
-  private skipToRace() {
-    if (this.hasTrainedChampion()) {
-      this.setMode("race");
-      return;
-    }
-    this.hud.showBanner("INSTANT TRAIN…", 4000);
-    // Ensure a trainer exists on the current layout
-    const hash = this.track.hashLayout();
-    this.trainer.setTrackHash(hash);
-    if (!this.trainer.fast) {
-      this.trainer.ensureFast(this.track.controlPoints, this.track.width);
-      this.trainer.fast!.startFresh();
-    }
-    const r = this.trainer.quickTrain();
-    this.refreshDriveTrack();
-    this.trackDirty = false;
-    this.refreshReadyState();
-    if (r.success && this.hasTrainedChampion()) {
-      this.hud.showBanner(`READY · ${r.generations} GEN · ${r.ms}ms`, 2200);
-      this.setMode("race");
-    } else {
-      this.hud.showResult(
-        "Still learning",
-        "Instant train did not finish a lap on this layout. Watch the swarm or reshape the track.",
-        [
-          { label: "Watch Sims", action: "start-train", primary: true },
-          { label: "Build Track", action: "start-edit" },
-          { label: "Menu", action: "back-menu" },
-        ],
-      );
     }
   }
 

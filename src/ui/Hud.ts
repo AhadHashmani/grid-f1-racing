@@ -64,13 +64,14 @@ export class Hud {
       trainWatch.classList.toggle("locked", !ready);
       trainWatch.title = ready ? "Chase the champion" : "Needs a finished lap first";
     }
-    const skipBtn = this.root.querySelector("#btn-skip-train") as HTMLButtonElement | null;
-    if (skipBtn) {
-      skipBtn.textContent = ready ? "3 · Race Now" : "Skip → Instant Train";
-      skipBtn.classList.toggle("primary", true);
+    const raceNow = this.root.querySelector("#btn-race-now") as HTMLButtonElement | null;
+    if (raceNow) {
+      raceNow.classList.toggle("locked", !ready);
+      raceNow.disabled = !ready;
+      raceNow.title = ready ? "Race the trained champion" : "Wait for the bar to hit 100%";
     }
     if (ready) {
-      this.learnLabel.textContent = "Ready · Race unlocked";
+      this.learnLabel.textContent = "100% · Bot fully trained — Race ready";
       this.progressFill.style.width = "100%";
     }
     this.updateStepHint();
@@ -181,13 +182,13 @@ export class Hud {
         <ol>
           <li><strong>Drag</strong> orange balls to bend corners</li>
           <li><strong style="color:#00d2be">Teal</strong> = start / finish</li>
-          <li>Or hit <strong>Random Layout</strong> (<kbd>R</kbd>) for a fresh circuit</li>
-          <li>Then <strong>Train</strong> (<kbd>T</kbd>) — watch every car learn together</li>
+          <li>Or <strong>Random Circuit → Train</strong> (<kbd>R</kbd>) — picks a predestined track and starts training</li>
+          <li>Or <strong>Train</strong> (<kbd>T</kbd>) on the circuit you built</li>
         </ol>
         <div class="edit-coach-actions">
           <button type="button" class="action-btn primary" data-action="start-train" id="btn-edit-train">Train on This Track</button>
           <div class="edit-coach-secondary">
-            <button type="button" class="action-btn" data-action="random-track" id="btn-edit-random">Random Layout</button>
+            <button type="button" class="action-btn" data-action="random-track" id="btn-edit-random">Random Circuit → Train</button>
             <button type="button" class="action-btn" data-action="reset-track">Reset</button>
           </div>
         </div>
@@ -219,7 +220,7 @@ export class Hud {
 
       <div class="learn-meter hidden" id="learn-meter">
         <div class="learn-meter-top">
-          <span id="learn-label">Training AI · fills when Race unlocks</span>
+          <span id="learn-label">Training AI · 0% (fills to 100% when race-ready)</span>
           <span id="stat-lessons">0 lessons</span>
         </div>
         <div class="learn-track">
@@ -338,7 +339,7 @@ export class Hud {
         const actions = document.createElement("div");
         actions.className = "train-actions";
         actions.innerHTML = `
-          <button type="button" class="action-btn primary" data-action="skip-train" id="btn-skip-train">Skip → Race</button>
+          <button type="button" class="action-btn primary" data-action="start-race" id="btn-race-now">3 · Race Now</button>
           <button type="button" class="action-btn" data-action="fast-learn" id="btn-fast-learn">Fast Learn</button>
           <button type="button" class="action-btn" data-action="retrain-fresh">Restart Swarm</button>
           <button type="button" class="action-btn" data-action="watch-champ" id="btn-train-watch">Watch Champ</button>
@@ -351,9 +352,10 @@ export class Hud {
           watchBtn.classList.toggle("locked", !this.trainedReady);
           watchBtn.title = this.trainedReady ? "Chase the champion" : "Needs a finished lap first";
         }
-        const skipBtn = actions.querySelector("#btn-skip-train") as HTMLButtonElement | null;
-        if (skipBtn) {
-          skipBtn.textContent = this.trainedReady ? "3 · Race Now" : "Skip → Instant Train";
+        const raceNow = actions.querySelector("#btn-race-now") as HTMLButtonElement | null;
+        if (raceNow) {
+          raceNow.classList.toggle("locked", !this.trainedReady);
+          raceNow.disabled = !this.trainedReady;
         }
       }
     } else if (mode === "race") {
@@ -401,11 +403,12 @@ export class Hud {
     if (opts.progress != null) {
       const pct = Math.max(0, Math.min(100, opts.progress * 100));
       this.progressFill.style.width = `${pct}%`;
-      if (opts.mode === "train" && !this.trainedReady) {
-        this.learnLabel.textContent =
-          pct >= 98
-            ? "Almost there · waiting for a finished lap"
-            : `Training AI · ${Math.round(pct)}% to Race`;
+      if (opts.mode === "train") {
+        if (this.trainedReady || pct >= 100) {
+          this.learnLabel.textContent = "100% · Bot fully trained — Race ready";
+        } else {
+          this.learnLabel.textContent = `Training AI · ${Math.round(pct)}%`;
+        }
       }
     }
     if (opts.lessons != null) {
