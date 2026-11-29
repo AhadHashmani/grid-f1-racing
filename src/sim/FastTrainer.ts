@@ -1,6 +1,6 @@
 import { FastBrain } from "./FastBrain";
 import { FastTrack } from "./FastTrack";
-import { DRIVE, steerAuthority } from "./driveParams";
+import { BRAIN_HIDDEN, DRIVE, senseInputSize, steerAuthority } from "./driveParams";
 
 export type AgentState = {
   brain: FastBrain;
@@ -23,7 +23,7 @@ export type AgentState = {
 };
 
 const RAYS = DRIVE.rayCount;
-export const FAST_INPUTS = RAYS + 3;
+export const FAST_INPUTS = senseInputSize();
 
 export class FastTrainer {
   track: FastTrack;
@@ -71,7 +71,7 @@ export class FastTrainer {
           brain.mutate(0.05 + Math.random() * 0.18);
         }
       } else {
-        brain = new FastBrain(FAST_INPUTS, 16, 3);
+        brain = new FastBrain(FAST_INPUTS, BRAIN_HIDDEN, 3);
       }
       this.agents.push(this.spawn(brain, (i % 5) - 2, i, coach));
     }
@@ -192,9 +192,21 @@ export class FastTrainer {
       );
     }
     const proj = this.track.project(a.x, a.z, a.progress);
-    this.input[RAYS] = Math.min(1, a.speed / 22);
+    this.input[RAYS] = Math.min(1, a.speed / DRIVE.maxSpeed);
     this.input[RAYS + 1] = Math.max(-1, Math.min(1, proj.lateral / (this.track.width * 0.5)));
     this.input[RAYS + 2] = Math.sin(a.yaw) * proj.tx + Math.cos(a.yaw) * proj.tz;
+    // Look-ahead curvature: how much the ribbon turns over the next ~12m
+    const total = Math.max(this.track.totalLength, 1);
+    const here = this.track.sampleAtProgress(proj.progress);
+    const ahead = this.track.sampleAtProgress(proj.progress + 12 / total);
+    let turn = Math.atan2(ahead.tx, ahead.tz) - Math.atan2(here.tx, here.tz);
+    while (turn > Math.PI) turn -= Math.PI * 2;
+    while (turn < -Math.PI) turn += Math.PI * 2;
+    this.input[RAYS + 3] = Math.max(-1, Math.min(1, turn * 1.8));
+    // Side bias from outer rays (left clear − right clear)
+    const left = this.input[0];
+    const right = this.input[RAYS - 1];
+    this.input[RAYS + 4] = Math.max(-1, Math.min(1, left - right));
     return proj;
   }
 
@@ -487,9 +499,16 @@ export class FastTrainer {
           );
         }
         const proj = this.track.project(x, z, progress);
-        this.input[RAYS] = Math.min(1, speed / 22);
+        this.input[RAYS] = Math.min(1, speed / DRIVE.maxSpeed);
         this.input[RAYS + 1] = Math.max(-1, Math.min(1, proj.lateral / (this.track.width * 0.5)));
         this.input[RAYS + 2] = Math.sin(yaw) * proj.tx + Math.cos(yaw) * proj.tz;
+        const here = this.track.sampleAtProgress(progress);
+        const ahead = this.track.sampleAtProgress(progress + 12 / total);
+        let turn = Math.atan2(ahead.tx, ahead.tz) - Math.atan2(here.tx, here.tz);
+        while (turn > Math.PI) turn -= Math.PI * 2;
+        while (turn < -Math.PI) turn += Math.PI * 2;
+        this.input[RAYS + 3] = Math.max(-1, Math.min(1, turn * 1.8));
+        this.input[RAYS + 4] = Math.max(-1, Math.min(1, this.input[0] - this.input[RAYS - 1]));
 
         const front = this.input[Math.floor(RAYS / 2)];
         const lateral = this.input[RAYS + 1];
@@ -577,7 +596,7 @@ export class FastTrainer {
       next.push(this.spawn(child, (next.length % 5) - 2, next.length, false));
     }
     while (next.length < this.population) {
-      const fresh = new FastBrain(FAST_INPUTS, 16, 3);
+      const fresh = new FastBrain(FAST_INPUTS, BRAIN_HIDDEN, 3);
       if (this.champion) fresh.crashBook.merge(this.champion.crashBook);
       next.push(this.spawn(fresh, (next.length % 5) - 2, next.length, false));
     }

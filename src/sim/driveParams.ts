@@ -17,9 +17,12 @@ export const DRIVE = {
   frontSlow: 0.38,
   frontMin: 7.5,
   frontScale: 18,
-  rayCount: 13,
-  rayRange: 26,
-  raySpread: Math.PI * 0.95,
+  /** Dense forward fan — more beams = earlier corner / wall reads for the NN. */
+  rayCount: 21,
+  rayRange: 34,
+  raySpread: Math.PI * 1.05,
+  /** Extra non-ray inputs after the fan: speed, lateral, align, curvature, sideBias. */
+  senseExtras: 5,
   /**
    * Half car width incl. front wing (~1.7 @ 1.05 scale).
    * Walls are impassable at asphaltEdge − this — body never crosses the face.
@@ -60,3 +63,11 @@ export function steerAuthority(speed: number): number {
     Math.min(1, Math.abs(speed) / DRIVE.steerSpeedGate),
   );
 }
+
+/** Total NN input size (ray fan + extras). */
+export function senseInputSize(): number {
+  return DRIVE.rayCount + DRIVE.senseExtras;
+}
+
+/** Hidden layer width for new brains (scales with sensor count). */
+export const BRAIN_HIDDEN = 24;

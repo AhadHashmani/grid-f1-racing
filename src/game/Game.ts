@@ -43,7 +43,7 @@ export class Game {
   private trackDirty = false;
   private leaderPulse = 0;
   private sensorRays = new SensorRays(DRIVE.rayCount);
-  private senseBuf = new Float32Array(11);
+  private senseBuf = new Float32Array(DRIVE.rayCount);
   /** Same geometry the brains trained on — used for race/watch sensing. */
   private driveTrack: FastTrack | null = null;
   private colors = [0xe10600, 0x00d2be, 0xff8700, 0x3b82f6, 0xa855f7, 0xf43f5e, 0x22c55e, 0xeab308];

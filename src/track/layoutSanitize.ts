@@ -93,8 +93,9 @@ export function ribbonSelfOverlaps(
 ): { overlaps: boolean; minDist: number; i: number; j: number } {
   const samples = sampleLoop(points, 6);
   const n = samples.length;
-  const minAlong = Math.max(6, Math.floor(n * minAlongFrac));
-  const limit = width * 1.08;
+  const minAlong = Math.max(8, Math.floor(n * minAlongFrac));
+  // Clearance must exceed asphalt width so walls never cut through the racing line
+  const limit = width * 1.35;
   let best = Infinity;
   let bi = 0;
   let bj = 0;
@@ -230,7 +231,7 @@ export function sanitizeControlPoints(
   return pts;
 }
 
-/** Replace a broken layout with a non-crossing ring that keeps rough angular order. */
+/** Replace a broken layout with a non-crossing racing ring (angular order, smooth radii). */
 function forceSimpleRing(points: ControlPoint[], width: number): ControlPoint[] {
   const n = points.length;
   let cx = 0;
@@ -242,20 +243,24 @@ function forceSimpleRing(points: ControlPoint[], width: number): ControlPoint[] 
   cx /= n;
   cz /= n;
 
-  const scored = points.map((p, i) => ({
-    i,
+  const scored = points.map((p) => ({
     a: Math.atan2(p.z - cz, p.x - cx),
     r: Math.hypot(p.x - cx, p.z - cz),
   }));
   scored.sort((a, b) => a.a - b.a);
 
-  const minR = width * 2.2;
+  // Evenly space angles — kills figure-8s and folded corners
+  const minR = width * 2.8;
+  let meanR = 0;
+  for (const s of scored) meanR += s.r;
+  meanR = Math.max(minR, meanR / n);
+
   return scored.map((s, k) => {
-    const a = (k / n) * Math.PI * 2 - Math.PI / 2;
-    // Blend original radius with a smooth envelope so character remains
-    const env = 0.7 + 0.3 * Math.sin(a * 2 + s.a);
-    const r = Math.max(minR, s.r * 0.55 + 38 * env);
-    return { x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r };
+    const a = -Math.PI / 2 + (k / n) * Math.PI * 2;
+    // Mild stadium oval + original radius blend — always a single simple loop
+    const env = 0.88 + 0.12 * Math.sin(2 * a);
+    const r = Math.max(minR, meanR * 0.55 + s.r * 0.45) * env;
+    return { x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r * 0.95 };
   });
 }
 

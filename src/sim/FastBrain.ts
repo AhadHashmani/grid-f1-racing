@@ -61,7 +61,7 @@ export class FastBrain {
     progress: number,
     lateral: number,
   ) {
-    const mid = Math.floor(Math.max(3, this.inSize - 3) / 2);
+    const mid = Math.floor(Math.max(3, this.inSize - 5) / 2);
     const front = input[mid] ?? 0.5;
     const lesson = this.crashBook.remember(progress, lateral, front, badSteer);
     this.imitate(input, 0.25, lesson.steer, lesson.brake, 0.04);
@@ -163,41 +163,55 @@ export class FastBrain {
    * Strong prior: throttle on, steer from left/right ray imbalance + lateral error,
    * brake when the forward ray is short.
    */
-  static centerlineSeed(inSize = 14): FastBrain {
-    const b = new FastBrain(inSize, 16, 3);
+  static centerlineSeed(inSize = 14, hidden = 24): FastBrain {
+    const h = hidden;
+    const b = new FastBrain(inSize, h, 3);
     b.randomize(0.015);
     // Prefer throttle + mild brake; steer near zero until rays/lateral demand it
     b.b2[0] = 1.35;
     b.b2[1] = 0;
     b.b2[2] = -0.35;
 
-    const rays = Math.max(3, inSize - 3);
+    const extras = 5;
+    const rays = Math.max(3, inSize - extras);
     const mid = Math.floor(rays / 2);
     for (let r = 0; r < mid; r++) {
-      const w = 0.4 + (mid - 1 - r) * 0.06;
-      b.w1[r * 16 + 0] = -w;
-      b.w1[(rays - 1 - r) * 16 + 1] = -w;
+      const w = 0.35 + (mid - 1 - r) * 0.045;
+      // Left rays → steer right (hidden 0), right rays → steer left (hidden 1)
+      b.w1[r * h + 0] = -w;
+      b.w1[(rays - 1 - r) * h + 1] = -w;
     }
-    // Front ray → brake / cut throttle (not a hard steer)
-    b.w1[mid * 16 + 2] = -1.2;
-    b.w1[mid * 16 + 3] = 1.0;
+    // Front ray → brake / cut throttle
+    b.w1[mid * h + 2] = -1.2;
+    b.w1[mid * h + 3] = 1.0;
 
     b.w2[0 * 3 + 1] = 1.05;
     b.w2[1 * 3 + 1] = -1.05;
     b.w2[2 * 3 + 2] = 1.25;
     b.w2[3 * 3 + 0] = -0.9;
 
-    if (inSize > 11) b.w1[11 * 16 + 4] = -0.45;
-    if (inSize > 12) {
-      // Lateral error → gentle recenter (was too aggressive → circles)
-      b.w1[12 * 16 + 5] = -0.85;
-      b.w2[5 * 3 + 1] = 1.05;
+    const latIdx = rays + 1;
+    const alignIdx = rays + 2;
+    const curveIdx = rays + 3;
+    const sideIdx = rays + 4;
+    if (inSize > latIdx) {
+      b.w1[latIdx * h + 5] = -0.9;
+      b.w2[5 * 3 + 1] = 1.1;
     }
-    if (inSize > 13) {
-      // Alignment with tangent supports throttle and damps stray steer
-      b.w1[13 * 16 + 6] = 1.1;
+    if (inSize > alignIdx) {
+      b.w1[alignIdx * h + 6] = 1.1;
       b.w2[6 * 3 + 0] = 0.85;
-      b.w2[6 * 3 + 1] = 0; // don't invent steer from alignment
+      b.w2[6 * 3 + 1] = 0;
+    }
+    if (inSize > curveIdx) {
+      // Upcoming turn → pre-steer and ease throttle
+      b.w1[curveIdx * h + 7] = 1.15;
+      b.w2[7 * 3 + 1] = 0.95;
+      b.w2[7 * 3 + 0] = -0.35;
+    }
+    if (inSize > sideIdx) {
+      b.w1[sideIdx * h + 8] = 0.85;
+      b.w2[8 * 3 + 1] = 0.75;
     }
     return b;
   }

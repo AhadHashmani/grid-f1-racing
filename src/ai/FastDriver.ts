@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import type { Car } from "../car/Car";
 import type { FastBrain } from "../sim/FastBrain";
-import { DRIVE } from "../sim/driveParams";
+import { DRIVE, senseInputSize } from "../sim/driveParams";
 import type { FastTrack } from "../sim/FastTrack";
 import type { Track } from "../track/Track";
 
-const input = new Float32Array(DRIVE.rayCount + 3);
+const input = new Float32Array(senseInputSize());
 const out = new Float32Array(3);
 
 function fillSense(
@@ -17,7 +17,10 @@ function fillSense(
   lateral: number,
   tx: number,
   tz: number,
+  progress: number,
   rayFn: (ox: number, oz: number, dx: number, dz: number) => number,
+  sampleAhead?: (p: number) => { tx: number; tz: number },
+  totalLength = 400,
 ) {
   const rays = DRIVE.rayCount;
   for (let i = 0; i < rays; i++) {
@@ -26,9 +29,20 @@ function fillSense(
     const ang = yaw + rel;
     input[i] = rayFn(x, z, Math.sin(ang), Math.cos(ang));
   }
-  input[rays] = Math.min(1, speed / 22);
+  input[rays] = Math.min(1, speed / DRIVE.maxSpeed);
   input[rays + 1] = Math.max(-1, Math.min(1, lateral / (width * 0.5)));
   input[rays + 2] = Math.sin(yaw) * tx + Math.cos(yaw) * tz;
+  if (sampleAhead) {
+    const here = sampleAhead(progress);
+    const ahead = sampleAhead(progress + 12 / Math.max(totalLength, 1));
+    let turn = Math.atan2(ahead.tx, ahead.tz) - Math.atan2(here.tx, here.tz);
+    while (turn > Math.PI) turn -= Math.PI * 2;
+    while (turn < -Math.PI) turn += Math.PI * 2;
+    input[rays + 3] = Math.max(-1, Math.min(1, turn * 1.8));
+  } else {
+    input[rays + 3] = 0;
+  }
+  input[rays + 4] = Math.max(-1, Math.min(1, input[0] - input[rays - 1]));
 }
 
 /** Drive a visual Car with a FastBrain — prefer FastTrack sensing (same as training). */
@@ -58,8 +72,14 @@ export function driveWithFastBrain(
       proj.lateral,
       proj.tx,
       proj.tz,
+      progress,
       (ox, oz, dx, dz) =>
         fastTrack.raycast(ox, oz, dx, dz, DRIVE.rayRange, car.lastProgress),
+      (p) => {
+        const s = fastTrack.sampleAtProgress(p);
+        return { tx: s.tx, tz: s.tz };
+      },
+      fastTrack.totalLength,
     );
     if (!proj.onTrack) {
       const clamped = fastTrack.resolveCarWall(
@@ -90,8 +110,14 @@ export function driveWithFastBrain(
       proj.lateral,
       sample.tangent.x,
       sample.tangent.z,
+      progress,
       (ox, oz, dx, dz) =>
         track.raycast(new THREE.Vector3(ox, 0.35, oz), new THREE.Vector3(dx, 0, dz), DRIVE.rayRange),
+      (p) => {
+        const s = track.sampleAtProgress(p);
+        return { tx: s.tangent.x, tz: s.tangent.z };
+      },
+      track.totalLength,
     );
     if (!proj.onTrack) {
       track.resolveWall(car.position);
