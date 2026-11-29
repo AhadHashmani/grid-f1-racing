@@ -25,9 +25,9 @@ export type TrackTheme = {
 };
 
 export const THEMES: Record<string, TrackTheme> = {
-  aurora: {
-    id: "aurora",
-    name: "Aurora",
+  monza: {
+    id: "monza",
+    name: "Monza",
     sky: 0x061018,
     fog: 0x061018,
     fogNear: 90,
@@ -48,9 +48,9 @@ export const THEMES: Record<string, TrackTheme> = {
     sun: 0xa8f0ff,
     prop: 0x1de4c5,
   },
-  ridge: {
-    id: "ridge",
-    name: "Ridge",
+  spa: {
+    id: "spa",
+    name: "Spa",
     sky: 0x100818,
     fog: 0x100818,
     fogNear: 85,
@@ -71,9 +71,9 @@ export const THEMES: Record<string, TrackTheme> = {
     sun: 0xffd0a0,
     prop: 0xc77dff,
   },
-  canyon: {
-    id: "canyon",
-    name: "Canyon",
+  austin: {
+    id: "austin",
+    name: "Austin",
     sky: 0x120a08,
     fog: 0x120a08,
     fogNear: 80,
@@ -94,9 +94,9 @@ export const THEMES: Record<string, TrackTheme> = {
     sun: 0xffe0c0,
     prop: 0xff8c42,
   },
-  harbor: {
-    id: "harbor",
-    name: "Harbor",
+  interlagos: {
+    id: "interlagos",
+    name: "Interlagos",
     sky: 0x050e18,
     fog: 0x050e18,
     fogNear: 95,
@@ -117,9 +117,9 @@ export const THEMES: Record<string, TrackTheme> = {
     sun: 0xd0f4ff,
     prop: 0x00b4d8,
   },
-  summit: {
-    id: "summit",
-    name: "Summit",
+  suzuka: {
+    id: "suzuka",
+    name: "Suzuka",
     sky: 0x080c14,
     fog: 0x080c14,
     fogNear: 88,
@@ -140,9 +140,9 @@ export const THEMES: Record<string, TrackTheme> = {
     sun: 0xe8f0ff,
     prop: 0x7aa2ff,
   },
-  delta: {
-    id: "delta",
-    name: "Delta",
+  silverstone: {
+    id: "silverstone",
+    name: "Silverstone",
     sky: 0x06140e,
     fog: 0x06140e,
     fogNear: 90,
@@ -163,9 +163,9 @@ export const THEMES: Record<string, TrackTheme> = {
     sun: 0xd1fae5,
     prop: 0x34d399,
   },
-  mirage: {
-    id: "mirage",
-    name: "Mirage",
+  montreal: {
+    id: "montreal",
+    name: "Montreal",
     sky: 0x140c08,
     fog: 0x140c08,
     fogNear: 75,
@@ -186,9 +186,9 @@ export const THEMES: Record<string, TrackTheme> = {
     sun: 0xfff0d0,
     prop: 0xe9c46a,
   },
-  volt: {
-    id: "volt",
-    name: "Volt",
+  singapore: {
+    id: "singapore",
+    name: "Singapore",
     sky: 0x080c08,
     fog: 0x080c08,
     fogNear: 85,
@@ -211,7 +211,7 @@ export const THEMES: Record<string, TrackTheme> = {
   },
 };
 
-export const DEFAULT_THEME = THEMES.summit;
+export const DEFAULT_THEME = THEMES.monza;
 
 export function themeForCircuit(id: string): TrackTheme {
   return THEMES[id] ?? DEFAULT_THEME;

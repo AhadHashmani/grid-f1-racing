@@ -4,20 +4,17 @@ import { isCleanLayout, sanitizeControlPoints } from "./layoutSanitize";
 
 export { CURATED_CIRCUITS, pickPredestinedTrack } from "./curatedTracks";
 
-/** Default F1-inspired closed circuit control points (XZ plane). */
+/** Default circuit — Monza-style stadium with Ascari kink (XZ plane). */
 export const DEFAULT_CONTROL_POINTS: ControlPoint[] = [
-  { x: 0, z: -52 },
-  { x: 30, z: -56 },
-  { x: 56, z: -38 },
-  { x: 62, z: -8 },
-  { x: 50, z: 22 },
-  { x: 24, z: 40 },
-  { x: -6, z: 52 },
-  { x: -34, z: 46 },
-  { x: -56, z: 24 },
-  { x: -62, z: -6 },
-  { x: -46, z: -32 },
-  { x: -18, z: -48 },
+  { x: -72, z: -17.1 },
+  { x: -72, z: 17.1 },
+  { x: -32.4, z: 38 },
+  { x: 32.4, z: 38 },
+  { x: 72, z: 17.1 },
+  { x: 72, z: -17.1 },
+  { x: 32.4, z: -38 },
+  { x: 12, z: -22 },
+  { x: -32.4, z: -38 },
 ];
 
 /** Slightly wider asphalt so walls read clearly and bots have room to learn. */

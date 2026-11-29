@@ -12,7 +12,8 @@
     "test:stress": "tsx scripts/stress-tracks.mjs",
     "test:e2e": "node scripts/e2e-walls.mjs",
     "test:curated": "tsx scripts/probe-curated.mjs",
-    "test:progress": "node scripts/e2e-progress.mjs"
+    "test:progress": "node scripts/e2e-progress.mjs",
+    "forge:tracks": "tsx scripts/forge-f1-tracks.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

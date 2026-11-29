@@ -8,7 +8,7 @@ Build a circuit, watch a full swarm of neural cars learn it, then race the champ
 2. **Train** — watch every simulation car learn together from a wide overview  
 3. **Race** — unlocks after a bot finishes a lap; you (red) vs a faster polished champion (teal)
 
-Random Layout cycles eight abstract neon circuits (Aurora, Ridge, Canyon…). The champion gets hot-lap polish and a pace edge so beating it is the challenge.
+Random Layout cycles eight distinct F1-inspired circuits (Monza, Spa, Suzuka, Silverstone, Montreal, Singapore, Austin, Interlagos) — straights, hairpins, and chicanes, not ovals. Each is pre-tested so the swarm can learn it; the champion gets hot-lap polish and a pace edge.
 
 ## Run locally
 
