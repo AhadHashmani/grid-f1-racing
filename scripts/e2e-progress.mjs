@@ -1,0 +1,22 @@
+import { chromium } from "playwright";
+import { createServer } from "vite";
+const PORT = 3855;
+const root = new URL("file:///agent/repos/tmp-b4ba226134b4dfb3").pathname;
+const server = await createServer({ root, server: { host: "127.0.0.1", port: PORT, strictPort: true } });
+await server.listen();
+const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle","--use-angle=swiftshader","--ignore-gpu-blocklist"] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+let failed = false;
+const check = (n, ok, d="") => { console.log(`${ok?"OK":"FAIL"}  ${n}${d?" — "+d:""}`); if (!ok) failed = true; };
+await page.goto(`http://127.0.0.1:${PORT}`, { waitUntil: "networkidle", timeout: 60000 });
+await page.waitForFunction(() => window.__grid != null, null, { timeout: 30000 });
+await page.evaluate(() => { window.__grid.startEdit(); window.__grid.randomTrack(); });
+await page.waitForTimeout(200);
+// Skip → Instant Train → Race
+await page.evaluate(() => window.__grid.skipTrain());
+await page.waitForTimeout(8000);
+const ready = await page.evaluate(() => ({ ready: window.__grid.isRaceReady(), mode: window.__grid.getMode(), prog: window.__grid.trainingProgress() }));
+check("skip-train unlocks race", ready.ready && ready.mode === "race", JSON.stringify(ready));
+await browser.close();
+await server.close();
+process.exit(failed ? 1 : 0);

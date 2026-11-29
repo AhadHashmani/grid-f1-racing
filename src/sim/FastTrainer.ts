@@ -40,6 +40,7 @@ export class FastTrainer {
   private out = new Float32Array(3);
   private input = new Float32Array(FAST_INPUTS);
   private finishedLapThisGen = false;
+  private championPromotedThisLap = false;
 
   constructor(track: FastTrack, population = 32, maxFrames = 2800) {
     this.track = track;
@@ -53,6 +54,7 @@ export class FastTrainer {
   resetPopulation(seeded = true) {
     this.agents = [];
     this.finishedLapThisGen = false;
+    this.championPromotedThisLap = false;
     for (let i = 0; i < this.population; i++) {
       let brain: FastBrain;
       const coach = i < 4; // dedicated teachers for every layout
@@ -380,6 +382,13 @@ export class FastTrainer {
     this.updateLeader();
 
     const lapComplete = this.finishedLapThisGen;
+    // Promote a usable champion the moment a lap finishes — don't wait for gen end
+    // (that wait left the Race unlock bar full while Race stayed locked).
+    if (lapComplete && !this.championPromotedThisLap) {
+      this.promoteChampionFromLap(false);
+      this.championPromotedThisLap = true;
+    }
+
     const timedOut = this.frame >= this.maxFrames;
     const extinct = alive === 0;
     // Let a lap-finisher celebrate briefly before breeding
@@ -396,6 +405,36 @@ export class FastTrainer {
       alive,
       leaderIndex: this.leaderIndex,
     };
+  }
+
+  /** Best progress toward unlocking Race: 0..1 (1 = a car finished a lap). */
+  trainingProgress(): number {
+    if (!this.agents.length) return 0;
+    let best = 0;
+    for (const a of this.agents) {
+      if (a.laps >= 1) return 1;
+      best = Math.max(best, a.bestProgress, a.progress);
+    }
+    // Cap under 1 until a real lap completes so the bar never lies
+    return Math.min(0.98, Math.max(0, best));
+  }
+
+  /**
+   * Snapshot the best lapping brain into `champion` so Race/Watch unlock immediately.
+   * Light distill on first promote; heavier pass still runs at generation end.
+   */
+  promoteChampionFromLap(heavy = false) {
+    const best =
+      this.agents.find((a) => !a.coach && a.laps >= 1) ??
+      this.agents.find((a) => a.laps >= 1) ??
+      null;
+    if (!best) return;
+    if (best.score > this.bestScore) this.bestScore = best.score;
+    this.champion =
+      best.coach && best.laps >= 1
+        ? FastBrain.centerlineSeed(FAST_INPUTS)
+        : best.brain.clone();
+    this.distillChampion(this.champion, heavy ? (best.coach ? 12 : 8) : best.coach ? 6 : 4);
   }
 
   private finishGeneration() {
@@ -415,6 +454,7 @@ export class FastTrainer {
     this.breedNext();
     this.generation += 1;
     this.finishedLapThisGen = false;
+    this.championPromotedThisLap = false;
     this.leaderIndex = 0;
   }
 

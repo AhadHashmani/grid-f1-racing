@@ -24,6 +24,8 @@ export class Trainer {
   private maxFrames = 2800;
   private lapAnnounced = false;
   private lastSyncedGen = -1;
+  /** Extra physics bursts per frame when user enables Fast Learn. */
+  fastLearn = false;
 
   setTrackHash(hash: string) {
     this.trackHash = hash;
@@ -148,9 +150,18 @@ export class Trainer {
   quickTrain(): { success: boolean; generations: number; ms: number } {
     if (!this.fast) return { success: false, generations: 0, ms: 0 };
     const r = this.fast.trainUntilLap(35);
-    this.syncStats();
+    this.syncStats(true);
     if (r.success) this.persist();
     return r;
+  }
+
+  /** Accurate 0..1 readiness for the training meter (1 only after a finished lap). */
+  trainingProgress(): number {
+    if (this.champion || this.hasSavedChampion()) {
+      const live = this.fast?.trainingProgress() ?? 1;
+      return Math.max(live, 1);
+    }
+    return this.fast?.trainingProgress() ?? 0;
   }
 
   private syncStats(forceClone = true) {

@@ -130,6 +130,10 @@ export class Game {
       randomTrack: () => self.handleAction("random-track"),
       startEdit: () => self.handleAction("start-edit"),
       startTrain: () => self.handleAction("start-train"),
+      skipTrain: () => self.handleAction("skip-train"),
+      fastLearn: () => self.handleAction("fast-learn"),
+      isRaceReady: () => self.hasTrainedChampion(),
+      trainingProgress: () => self.trainer.trainingProgress(),
       getTrainer: () => self.trainer,
       getDriveTrack: () => self.driveTrack,
       getTrackWidth: () => self.track.width,
@@ -218,6 +222,14 @@ export class Game {
         this.trackDirty = true;
         this.setMode("train");
         break;
+      case "resume-train":
+        this.mode = "train";
+        this.hud.hideOverlay();
+        this.hud.setMode("train");
+        this.editor.setEnabled(false);
+        this.setCanvasInteractive(false);
+        this.refreshReadyState();
+        break;
       case "start-race":
         if (!this.hasTrainedChampion()) {
           this.showTrainFirst();
@@ -264,9 +276,55 @@ export class Game {
         break;
       }
       case "retrain-fresh":
+        this.trainer.fastLearn = false;
         this.beginTraining(true);
         this.hud.showBanner("FRESH TRAINING — WATCH THE SWARM");
         break;
+      case "fast-learn":
+        this.trainer.fastLearn = !this.trainer.fastLearn;
+        this.hud.setFastLearn(this.trainer.fastLearn);
+        this.hud.showBanner(
+          this.trainer.fastLearn ? "FAST LEARN ON · MORE SIM STEPS" : "FAST LEARN OFF",
+          1800,
+        );
+        break;
+      case "skip-train":
+        this.skipToRace();
+        break;
+    }
+  }
+
+  /** Headless train until a lap, then open Race — skip watching the swarm. */
+  private skipToRace() {
+    if (this.hasTrainedChampion()) {
+      this.setMode("race");
+      return;
+    }
+    this.hud.showBanner("INSTANT TRAIN…", 4000);
+    // Ensure a trainer exists on the current layout
+    const hash = this.track.hashLayout();
+    this.trainer.setTrackHash(hash);
+    if (!this.trainer.fast) {
+      this.trainer.ensureFast(this.track.controlPoints, this.track.width);
+      this.trainer.fast!.startFresh();
+    }
+    const r = this.trainer.quickTrain();
+    this.refreshDriveTrack();
+    this.trackDirty = false;
+    this.refreshReadyState();
+    if (r.success && this.hasTrainedChampion()) {
+      this.hud.showBanner(`READY · ${r.generations} GEN · ${r.ms}ms`, 2200);
+      this.setMode("race");
+    } else {
+      this.hud.showResult(
+        "Still learning",
+        "Instant train did not finish a lap on this layout. Watch the swarm or reshape the track.",
+        [
+          { label: "Watch Sims", action: "start-train", primary: true },
+          { label: "Build Track", action: "start-edit" },
+          { label: "Menu", action: "back-menu" },
+        ],
+      );
     }
   }
 
@@ -525,18 +583,31 @@ export class Game {
   }
 
   private updateTraining(dt: number) {
-    // Adaptive sim steps from measured frame time — fewer steps when the browser is taxed
+    // Adaptive sim steps — Fast Learn multiplies throughput so the bar moves honestly faster
     const frameMs = dt * 1000;
-    const steps = frameMs > 28 ? 1 : frameMs > 20 ? 2 : 3;
+    let steps = frameMs > 28 ? 1 : frameMs > 20 ? 2 : 3;
+    if (this.trainer.fastLearn) steps = Math.min(24, steps * 8);
     const result = this.trainer.liveStep(Math.max(1, steps));
     this.syncVisualFromFast();
 
     if (result.justLapped) {
       this.refreshReadyState();
-      this.hud.showBanner(`LAP DONE · RACE UNLOCKED`, 2800);
+      this.hud.showBanner(`LAP DONE · RACE UNLOCKED`, 2200);
+      // Progression: bar full → Race is the next step (explicit CTA)
+      this.hud.showResult(
+        "Champion ready",
+        "A bot finished a lap on your track. Race unlocks now — take the wheel or keep watching the swarm.",
+        [
+          { label: "3 · Race Champion", action: "start-race", primary: true },
+          { label: "Keep Watching Sims", action: "resume-train" },
+          { label: "Watch Champ", action: "watch-champ" },
+        ],
+      );
     } else if (result.generationDone) {
       this.refreshReadyState();
-      this.hud.showBanner(`GEN ${result.generation} · SWARM STILL LEARNING`, 1100);
+      if (!this.hasTrainedChampion()) {
+        this.hud.showBanner(`GEN ${result.generation} · SWARM STILL LEARNING`, 1100);
+      }
     }
   }
 
@@ -644,7 +715,9 @@ export class Game {
       const lead = agents?.[this.trainer.fast!.leaderIndex];
       lap = lead?.laps ?? 0;
       speed = lead?.speed ?? 0;
-      progress = lead ? (lead.laps > 0 ? 1 : Math.min(1, Math.max(0, lead.progress))) : 0;
+      // Honest readiness meter — only hits 100% when Race is actually unlocked
+      progress = this.trainer.trainingProgress();
+      if (this.hasTrainedChampion()) progress = 1;
       lessons = lead?.brain.crashBook.lessons.length ?? this.trainer.champion?.crashBook.lessons.length ?? 0;
       if (agents?.length) {
         best = Math.max(best, ...agents.map((a) => a.score));

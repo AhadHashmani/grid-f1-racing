@@ -15,6 +15,7 @@ export class Hud {
   private editCoach!: HTMLElement;
   private progressEl!: HTMLElement;
   private progressFill!: HTMLElement;
+  private learnLabel!: HTMLElement;
   private lessonsEl!: HTMLElement;
   private touchPad!: HTMLElement;
   private stepHint!: HTMLElement;
@@ -63,7 +64,26 @@ export class Hud {
       trainWatch.classList.toggle("locked", !ready);
       trainWatch.title = ready ? "Chase the champion" : "Needs a finished lap first";
     }
+    const skipBtn = this.root.querySelector("#btn-skip-train") as HTMLButtonElement | null;
+    if (skipBtn) {
+      skipBtn.textContent = ready ? "3 · Race Now" : "Skip → Instant Train";
+      skipBtn.classList.toggle("primary", true);
+    }
+    if (ready) {
+      this.learnLabel.textContent = "Ready · Race unlocked";
+      this.progressFill.style.width = "100%";
+    }
     this.updateStepHint();
+  }
+
+  setFastLearn(on: boolean) {
+    const btn = this.root.querySelector("#btn-fast-learn") as HTMLButtonElement | null;
+    if (!btn) return;
+    btn.classList.toggle("primary", on);
+    btn.textContent = on ? "Fast Learn · ON" : "Fast Learn";
+    btn.title = on
+      ? "Sim runs ~8× faster — click to return to normal pace"
+      : "Speed up the swarm so the training bar fills sooner";
   }
 
   private updateStepHint() {
@@ -199,7 +219,7 @@ export class Hud {
 
       <div class="learn-meter hidden" id="learn-meter">
         <div class="learn-meter-top">
-          <span>Best car · fill to unlock Race</span>
+          <span id="learn-label">Training AI · fills when Race unlocks</span>
           <span id="stat-lessons">0 lessons</span>
         </div>
         <div class="learn-track">
@@ -252,6 +272,7 @@ export class Hud {
     this.editCoach = this.root.querySelector("#edit-coach")!;
     this.progressEl = this.root.querySelector("#learn-meter")!;
     this.progressFill = this.root.querySelector("#learn-fill")!;
+    this.learnLabel = this.root.querySelector("#learn-label")!;
     this.lessonsEl = this.root.querySelector("#stat-lessons")!;
     this.touchPad = this.root.querySelector("#touch-pad")!;
     this.stepHint = this.root.querySelector("#flow-steps")!;
@@ -317,15 +338,22 @@ export class Hud {
         const actions = document.createElement("div");
         actions.className = "train-actions";
         actions.innerHTML = `
+          <button type="button" class="action-btn primary" data-action="skip-train" id="btn-skip-train">Skip → Race</button>
+          <button type="button" class="action-btn" data-action="fast-learn" id="btn-fast-learn">Fast Learn</button>
           <button type="button" class="action-btn" data-action="retrain-fresh">Restart Swarm</button>
-          <button type="button" class="action-btn primary" data-action="watch-champ" id="btn-train-watch">Watch Champ</button>
+          <button type="button" class="action-btn" data-action="watch-champ" id="btn-train-watch">Watch Champ</button>
         `;
         this.helpEl.appendChild(actions);
         this.bindButtons();
+        this.setFastLearn(false);
         const watchBtn = actions.querySelector("#btn-train-watch") as HTMLButtonElement | null;
         if (watchBtn) {
           watchBtn.classList.toggle("locked", !this.trainedReady);
           watchBtn.title = this.trainedReady ? "Chase the champion" : "Needs a finished lap first";
+        }
+        const skipBtn = actions.querySelector("#btn-skip-train") as HTMLButtonElement | null;
+        if (skipBtn) {
+          skipBtn.textContent = this.trainedReady ? "3 · Race Now" : "Skip → Instant Train";
         }
       }
     } else if (mode === "race") {
@@ -373,6 +401,12 @@ export class Hud {
     if (opts.progress != null) {
       const pct = Math.max(0, Math.min(100, opts.progress * 100));
       this.progressFill.style.width = `${pct}%`;
+      if (opts.mode === "train" && !this.trainedReady) {
+        this.learnLabel.textContent =
+          pct >= 98
+            ? "Almost there · waiting for a finished lap"
+            : `Training AI · ${Math.round(pct)}% to Race`;
+      }
     }
     if (opts.lessons != null) {
       this.lessonsEl.textContent = `${opts.lessons} lesson${opts.lessons === 1 ? "" : "s"}`;
