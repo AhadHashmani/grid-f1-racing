@@ -62,7 +62,12 @@ export function driveWithFastBrain(
         fastTrack.raycast(ox, oz, dx, dz, DRIVE.rayRange, car.lastProgress),
     );
     if (!proj.onTrack) {
-      const clamped = fastTrack.resolveWall(car.position.x, car.position.z, car.lastProgress);
+      const clamped = fastTrack.resolveCarWall(
+        car.position.x,
+        car.position.z,
+        car.yaw,
+        car.lastProgress,
+      );
       car.position.x = clamped.x;
       car.position.z = clamped.z;
       car.syncMesh();
@@ -160,7 +165,14 @@ export function driveWithFastBrain(
       car.speed = Math.min(car.speed, DRIVE.frontMin + front * DRIVE.frontScale);
     }
     if (fastTrack) {
-      const after = fastTrack.resolveMove(x0, z0, car.position.x, car.position.z, prefer);
+      const after = fastTrack.resolveMove(
+        x0,
+        z0,
+        car.position.x,
+        car.position.z,
+        prefer,
+        car.yaw,
+      );
       car.position.x = after.x;
       car.position.z = after.z;
       car.syncMesh();

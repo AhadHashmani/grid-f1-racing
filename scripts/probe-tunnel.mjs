@@ -38,7 +38,8 @@ function stress(name, pts) {
           for (let step = 0; step < subs; step++) {
             const nx = x + s.nx * side * speed * sdt;
             const nz = z + s.nz * side * speed * sdt;
-            const hit = track.resolveMove(x, z, nx, nz, prefer);
+            const yaw = Math.atan2(s.nx * side, s.nz * side);
+            const hit = track.resolveMove(x, z, nx, nz, prefer, yaw);
             x = hit.x;
             z = hit.z;
             if (hit.hit) hitAny = true;

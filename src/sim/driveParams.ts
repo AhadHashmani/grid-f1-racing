@@ -24,8 +24,16 @@ export const DRIVE = {
    * Half car width incl. front wing (~1.7 @ 1.05 scale).
    * Walls are impassable at asphaltEdge − this — body never crosses the face.
    */
-  carHalf: 1.2,
-  /** Max travel per collision sub-step — keep under ~half wall thickness (CCD research). */
+  carHalf: 1.15,
+  /** Nose tip distance ahead of car origin (matches CarMesh frontWing @ 1.05 scale). */
+  carNose: 2.15,
+  /** Rear wing distance behind car origin. */
+  carTail: 1.65,
+  /** Half-width of front/rear wings for corner collision checks. */
+  carWingHalf: 0.88,
+  /** Extra safety gap inside the wall face so meshes never touch/pierce barriers. */
+  wallMargin: 0.12,
+  /** Max travel per collision sub-step — keep under ~half wall thickness (CCD). */
   wallStep: 0.18,
   /** Ray steps — finer = walls read earlier/clearer for the NN. */
   rayStep: 0.28,

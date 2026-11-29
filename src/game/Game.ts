@@ -570,6 +570,7 @@ export class Game {
           this.player.position.x,
           this.player.position.z,
           this.player.lastProgress,
+          this.player.yaw,
         );
         this.player.position.x = after.x;
         this.player.position.z = after.z;

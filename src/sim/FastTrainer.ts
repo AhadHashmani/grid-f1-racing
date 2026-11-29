@@ -284,7 +284,7 @@ export class FastTrainer {
       const z0 = a.z;
       const x1 = a.x + Math.sin(a.yaw) * a.speed * sdt;
       const z1 = a.z + Math.cos(a.yaw) * a.speed * sdt;
-      const hit = this.track.resolveMove(x0, z0, x1, z1, prev);
+      const hit = this.track.resolveMove(x0, z0, x1, z1, prev, a.yaw);
       a.x = hit.x;
       a.z = hit.z;
       if (hit.hit) {
