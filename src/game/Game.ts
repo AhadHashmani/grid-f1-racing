@@ -668,6 +668,7 @@ export class Game {
     this.hud.setMode(mode);
     this.setCanvasInteractive(mode === "edit" || mode === "race" || mode === "watch");
     this.clearCars();
+    this.chase.setStyle(mode === "race" || mode === "watch" ? "cockpit" : "chase");
 
     if (mode === "menu" || mode === "edit") {
       this.fitOverview();

@@ -28,6 +28,10 @@ export class Hud {
   private thrBar!: HTMLElement;
   private brkBar!: HTMLElement;
   private tcLamp!: HTMLElement;
+  private drsLamp!: HTMLElement;
+  private ersLamp!: HTMLElement;
+  private revLeds!: HTMLElement;
+  private wheelDelta!: HTMLElement;
   private impactFlash!: HTMLElement;
   private onMode: ((mode: GameMode) => void) | null = null;
   private onAction: ((action: string) => void) | null = null;
@@ -242,40 +246,70 @@ export class Hud {
 
       <div class="impact-flash" id="impact-flash"></div>
 
+      <!-- Full-width F1 wheel / first-person dash -->
       <div class="gauge-cluster hidden" id="gauge-cluster">
-        <div class="rpm-strip" id="rpm-strip"><div class="rpm-fill" id="rpm-fill"></div></div>
-        <div class="gauge-slim">
-          <div class="speedo-readout">
-            <div class="num" id="stat-speed">0</div>
-            <div class="unit">km/h</div>
+        <div class="fpv-frame" aria-hidden="true"></div>
+        <div class="wheel-dash">
+          <div class="rev-leds" id="rev-leds">
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
           </div>
-          <div class="gear-value" id="stat-gear">N</div>
-          <div class="pedal-inline">
-            <div class="pedal-track flat"><div class="pedal-fill thr" id="thr-bar"></div></div>
-            <div class="pedal-track flat"><div class="pedal-fill brk" id="brk-bar"></div></div>
+          <div class="wheel-body">
+            <div class="wheel-grip left">
+              <div class="touch-pad" id="touch-pad">
+                <button type="button" class="touch-btn" data-touch="left">◀</button>
+                <div class="touch-col">
+                  <button type="button" class="touch-btn" data-touch="forward">▲</button>
+                  <button type="button" class="touch-btn brake" data-touch="brake">▼</button>
+                </div>
+                <button type="button" class="touch-btn" data-touch="right">▶</button>
+              </div>
+            </div>
+            <div class="wheel-screen">
+              <div class="rpm-strip" id="rpm-strip"><div class="rpm-fill" id="rpm-fill"></div></div>
+              <div class="wheel-main">
+                <div class="wheel-pedals">
+                  <div class="wheel-pedal">
+                    <span>THR</span>
+                    <div class="pedal-track flat"><div class="pedal-fill thr" id="thr-bar"></div></div>
+                  </div>
+                  <div class="wheel-pedal">
+                    <span>BRK</span>
+                    <div class="pedal-track flat"><div class="pedal-fill brk" id="brk-bar"></div></div>
+                  </div>
+                </div>
+                <div class="wheel-center">
+                  <div class="gear-value" id="stat-gear">N</div>
+                  <div class="speedo-readout">
+                    <div class="num" id="stat-speed">0</div>
+                    <div class="unit">km/h</div>
+                  </div>
+                </div>
+                <div class="wheel-flags">
+                  <div class="tc-lamp" id="tc-lamp">TC</div>
+                  <div class="flag-lamp" id="drs-lamp">DRS</div>
+                  <div class="flag-lamp" id="ers-lamp">ERS</div>
+                </div>
+              </div>
+              <div class="wheel-meta">
+                <span id="wheel-delta">Δ +0.000</span>
+                <span id="wheel-sector">S1</span>
+              </div>
+            </div>
+            <div class="wheel-grip right" aria-hidden="true"></div>
           </div>
-          <div class="tc-lamp" id="tc-lamp">TC</div>
         </div>
-        <svg class="hidden-needle" aria-hidden="true"><line id="speed-needle" x1="0" y1="0" x2="0" y2="0" /></svg>
       </div>
 
-      <!-- Bottom race HUD: gauges + touch only (telemetry/actions live up top) -->
       <div class="cockpit" id="cockpit">
         <div class="cockpit-rail">
           <div class="cockpit-center">
             <div class="cockpit-hint" id="help">
               <div class="cockpit-hint-title" id="help-title">GRID</div>
               <ul>
-                <li><strong>1 Build</strong> · <strong>2 Train</strong> · <strong>3 Race</strong></li>
+                <li>Build · Train · Race</li>
               </ul>
-            </div>
-            <div class="touch-pad hidden" id="touch-pad">
-              <button type="button" class="touch-btn" data-touch="left">◀</button>
-              <div class="touch-col">
-                <button type="button" class="touch-btn" data-touch="forward">▲</button>
-                <button type="button" class="touch-btn brake" data-touch="brake">▼</button>
-              </div>
-              <button type="button" class="touch-btn" data-touch="right">▶</button>
             </div>
           </div>
         </div>
@@ -330,6 +364,10 @@ export class Hud {
     this.thrBar = this.root.querySelector("#thr-bar")!;
     this.brkBar = this.root.querySelector("#brk-bar")!;
     this.tcLamp = this.root.querySelector("#tc-lamp")!;
+    this.drsLamp = this.root.querySelector("#drs-lamp")!;
+    this.ersLamp = this.root.querySelector("#ers-lamp")!;
+    this.revLeds = this.root.querySelector("#rev-leds")!;
+    this.wheelDelta = this.root.querySelector("#wheel-delta")!;
     this.impactFlash = this.root.querySelector("#impact-flash")!;
 
     this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) => {
@@ -371,7 +409,9 @@ export class Hud {
     this.gaugeCluster.classList.toggle("hidden", mode !== "race" && mode !== "watch");
     this.root.classList.toggle("mode-edit", mode === "edit");
     this.root.classList.toggle("mode-race", mode === "race");
+    this.root.classList.toggle("mode-watch", mode === "watch");
     this.root.classList.toggle("mode-train", mode === "train");
+    this.root.classList.toggle("fpv-hud", mode === "race" || mode === "watch");
     this.root.querySelector(".train-actions")?.remove();
     this.updateStepHint();
     this.refreshCockpitActions(mode);
@@ -466,6 +506,7 @@ export class Hud {
       throttle: opts.throttle ?? 0,
       brake: opts.brake ?? 0,
       steer: opts.steer ?? 0,
+      timeSec: opts.timeSec,
     });
     if (opts.progress != null) {
       const pct = Math.max(0, Math.min(100, opts.progress * 100));
@@ -490,6 +531,7 @@ export class Hud {
     throttle: number;
     brake: number;
     steer: number;
+    timeSec?: number;
   }) {
     if (!this.gaugeCluster || this.gaugeCluster.classList.contains("hidden")) return;
     const norm = Math.min(1, Math.abs(opts.speed) / Math.max(1, opts.maxSpeed));
@@ -504,6 +546,22 @@ export class Hud {
       opts.kmh < 5 ? "N" : opts.kmh < 80 ? "1" : opts.kmh < 140 ? "2" : opts.kmh < 200 ? "3" : opts.kmh < 260 ? "4" : opts.kmh < 320 ? "5" : "6";
     this.gearEl.textContent = gear;
     this.tcLamp.classList.toggle("active", Math.abs(opts.steer) > 0.25 && norm > 0.4);
+    this.drsLamp.classList.toggle("active", norm > 0.72 && Math.abs(opts.steer) < 0.2);
+    this.ersLamp.classList.toggle("active", opts.throttle > 0.5 && norm > 0.35);
+    // LED rev lights — light up left→right with speed
+    const leds = this.revLeds.querySelectorAll("span");
+    const lit = Math.round(norm * leds.length);
+    leds.forEach((led, i) => {
+      led.classList.toggle("on", i < lit);
+      led.classList.toggle("hot", i >= leds.length - 3 && i < lit);
+    });
+    if (opts.timeSec != null) {
+      const ghost = Math.max(0, opts.timeSec - 42);
+      const delta = opts.timeSec - (42 + ghost * 0.15);
+      const sign = delta >= 0 ? "+" : "";
+      this.wheelDelta.textContent = `Δ ${sign}${delta.toFixed(3)}`;
+      this.wheelDelta.classList.toggle("neg", delta < 0);
+    }
   }
 
   /** Brief red flash when the car kisses a wall. */

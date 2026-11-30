@@ -1,10 +1,16 @@
 import * as THREE from "three";
 import type { Car } from "../car/Car";
 
+export type CameraStyle = "chase" | "cockpit";
+
 export class ChaseCamera {
   camera: THREE.PerspectiveCamera;
-  private idealOffset = new THREE.Vector3(0, 4.6, -10.2);
-  private idealLook = new THREE.Vector3(0, 1.1, 8.5);
+  style: CameraStyle = "chase";
+  private chaseOffset = new THREE.Vector3(0, 4.6, -10.2);
+  private chaseLook = new THREE.Vector3(0, 1.1, 8.5);
+  /** Low hood / halo cam — first-person-ish over the nose */
+  private cockpitOffset = new THREE.Vector3(0, 1.45, 0.9);
+  private cockpitLook = new THREE.Vector3(0, 0.9, 16);
   private currentPos = new THREE.Vector3();
   private currentLook = new THREE.Vector3();
   private initialized = false;
@@ -19,36 +25,47 @@ export class ChaseCamera {
     this.shake = 0;
   }
 
+  setStyle(style: CameraStyle) {
+    if (this.style === style) return;
+    this.style = style;
+    this.initialized = false;
+    this.camera.fov = style === "cockpit" ? 72 : 58;
+    this.camera.updateProjectionMatrix();
+  }
+
   addShake(amount: number) {
     this.shake = Math.min(1.4, this.shake + amount);
   }
 
   update(car: Car, dt: number) {
-    // Orient chase rig to car yaw + road pitch (car.position.y already = ground)
     const quat = new THREE.Quaternion().setFromEuler(
       new THREE.Euler(-car.pitch, car.yaw, 0, "YXZ"),
     );
-    const offset = this.idealOffset.clone().applyQuaternion(quat).add(car.position);
-    const look = this.idealLook.clone().applyQuaternion(quat).add(car.position);
+    const idealOffset = this.style === "cockpit" ? this.cockpitOffset : this.chaseOffset;
+    const idealLook = this.style === "cockpit" ? this.cockpitLook : this.chaseLook;
+    const offset = idealOffset.clone().applyQuaternion(quat).add(car.position);
+    const look = idealLook.clone().applyQuaternion(quat).add(car.position);
 
-    // Speed pullback along the road plane (not world XZ)
-    const speedPull = Math.min(Math.abs(car.speed) * 0.1, 3.5);
-    const back = new THREE.Vector3(0, 0, -1).applyQuaternion(quat).multiplyScalar(speedPull);
-    offset.add(back);
+    if (this.style === "chase") {
+      const speedPull = Math.min(Math.abs(car.speed) * 0.1, 3.5);
+      offset.add(new THREE.Vector3(0, 0, -1).applyQuaternion(quat).multiplyScalar(speedPull));
+    } else {
+      // Slight speed FOV feel via height bob
+      offset.y += Math.min(Math.abs(car.speed) * 0.004, 0.25);
+    }
 
     if (!this.initialized) {
       this.currentPos.copy(offset);
       this.currentLook.copy(look);
       this.initialized = true;
     } else {
-      // Snappier follow on elevation changes
-      const follow = 1 - Math.exp(-9 * dt);
+      const follow = 1 - Math.exp((this.style === "cockpit" ? -14 : -9) * dt);
       this.currentPos.lerp(offset, follow);
       this.currentLook.lerp(look, follow);
     }
 
     if (this.shake > 0) {
-      const s = this.shake;
+      const s = this.shake * (this.style === "cockpit" ? 0.7 : 1);
       this.currentPos.x += (Math.random() - 0.5) * 0.45 * s;
       this.currentPos.y += (Math.random() - 0.5) * 0.28 * s;
       this.currentPos.z += (Math.random() - 0.5) * 0.45 * s;
