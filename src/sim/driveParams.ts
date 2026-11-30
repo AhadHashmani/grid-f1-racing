@@ -51,12 +51,13 @@ export const DRIVE = {
  */
 export const RACE_DRIVE = {
   /** Shared race top speed (player + AI). */
-  maxSpeed: 48,
-  playerAccel: 32,
-  playerBrakeMult: 2.85,
-  rivalAccel: 32,
-  rivalBrakeMult: 2.85,
-  rotSpeed: 2.15,
+  maxSpeed: 52,
+  /** Slow pull to Vmax — gearing feel / immersion. */
+  playerAccel: 11.5,
+  playerBrakeMult: 3.1,
+  rivalAccel: 11.5,
+  rivalBrakeMult: 3.1,
+  rotSpeed: 2.05,
   /** Single flying lap. */
   laps: 1,
   /** Red → yellow → green hold times (seconds). */

@@ -1,6 +1,11 @@
 import * as THREE from "three";
 import { DRIVE, driveHalf, wallFace } from "../sim/driveParams";
 import { DEFAULT_CONTROL_POINTS, TRACK_SAMPLES, TRACK_WIDTH } from "./defaultTrack";
+import {
+  gradeAt,
+  heightAt,
+  type ElevationProfile,
+} from "./elevation";
 import { DEFAULT_THEME, type TrackTheme } from "./trackThemes";
 
 export type ControlPoint = { x: number; z: number };
@@ -16,6 +21,7 @@ export class Track {
   controlPoints: ControlPoint[];
   width: number;
   theme: TrackTheme = DEFAULT_THEME;
+  elevation: ElevationProfile | null = null;
   samples: TrackSample[] = [];
   totalLength = 0;
   meshGroup = new THREE.Group();
@@ -40,6 +46,11 @@ export class Track {
     this.rebuild();
   }
 
+  setElevation(profile: ElevationProfile | null) {
+    this.elevation = profile;
+    this.rebuild();
+  }
+
   rebuild() {
     while (this.meshGroup.children.length) {
       const child = this.meshGroup.children[0];
@@ -51,7 +62,25 @@ export class Track {
     this.markerGroup = new THREE.Group();
 
     this.buildSamples();
+    this.applyElevationToSamples();
     this.buildMeshes();
+  }
+
+  private applyElevationToSamples() {
+    if (!this.elevation || this.samples.length === 0) return;
+    const total = Math.max(this.totalLength, 1);
+    for (const s of this.samples) {
+      const p = s.distance / total;
+      s.position.y = heightAt(p, this.elevation);
+    }
+  }
+
+  heightAtProgress(progress: number): number {
+    return heightAt(progress, this.elevation);
+  }
+
+  pitchAtProgress(progress: number): number {
+    return Math.atan(gradeAt(progress, this.elevation, this.totalLength));
   }
 
   private disposeObject(obj: THREE.Object3D) {
@@ -141,7 +170,8 @@ export class Track {
     for (let i = 0; i < this.samples.length; i++) {
       const l = left[i];
       const r = right[i];
-      positions.push(l.x, 0.02, l.z, r.x, 0.02, r.z);
+      const y = this.samples[i].position.y + 0.02;
+      positions.push(l.x, y, l.z, r.x, y, r.z);
       const u = this.samples[i].distance / Math.max(this.totalLength, 1);
       uvs.push(0, u * 20, 1, u * 20);
     }
@@ -190,8 +220,8 @@ export class Track {
     let di = 0;
     for (let i = 0; i < this.samples.length; i += 5) {
       const s = this.samples[i];
-      dummy.position.copy(s.position).setY(0.045);
-      dummy.lookAt(s.position.clone().add(s.tangent));
+      dummy.position.copy(s.position).setY(s.position.y + 0.045);
+      dummy.lookAt(s.position.clone().add(s.tangent).setY(s.position.y + 0.045));
       dummy.updateMatrix();
       dashes.setMatrixAt(di++, dummy.matrix);
     }
@@ -217,8 +247,8 @@ export class Track {
       for (let i = 0; i < this.samples.length; i += kerbStep) {
         const s = this.samples[i];
         const edge = s.position.clone().addScaledVector(s.normal, side * (half - 0.55));
-        dummy.position.copy(edge).setY(0.09);
-        dummy.lookAt(edge.clone().add(s.tangent));
+        dummy.position.copy(edge).setY(s.position.y + 0.09);
+        dummy.lookAt(edge.clone().add(s.tangent).setY(s.position.y + 0.09));
         dummy.updateMatrix();
         if (Math.floor(i / kerbStep) % 2 === 0) kerbRed.setMatrixAt(ri++, dummy.matrix);
         else kerbWhite.setMatrixAt(wi++, dummy.matrix);
@@ -258,7 +288,7 @@ export class Track {
         const s = this.samples[i];
         const pos = s.position.clone().addScaledVector(s.normal, side * (half + 0.85));
         if (this.project(pos).onTrack) continue;
-        dummy.position.copy(pos).setY(1.2);
+        dummy.position.copy(pos).setY(s.position.y + 1.2);
         dummy.rotation.set(0, (i * 0.17) % Math.PI, 0);
         dummy.scale.set(1, 0.85 + ((i * 7) % 5) * 0.08, 1);
         dummy.updateMatrix();
@@ -283,7 +313,7 @@ export class Track {
     });
     this.finishMesh = new THREE.Mesh(finishGeo, finishMat);
     this.finishMesh.rotation.x = -Math.PI / 2;
-    this.finishMesh.position.copy(start.position).setY(0.05);
+    this.finishMesh.position.copy(start.position).setY(start.position.y + 0.05);
     const yaw = Math.atan2(start.tangent.x, start.tangent.z);
     this.finishMesh.rotation.z = -yaw;
     this.meshGroup.add(this.finishMesh);
@@ -301,7 +331,7 @@ export class Track {
       box.position
         .copy(start.position)
         .addScaledVector(start.normal, offset)
-        .setY(0.06);
+        .setY(start.position.y + 0.06);
       box.lookAt(box.position.clone().add(start.tangent));
       this.meshGroup.add(box);
     }
@@ -343,11 +373,12 @@ export class Track {
     const indices: number[] = [];
     for (let i = 0; i < n; i++) {
       const s = this.samples[i];
+      const y = s.position.y + 0.01;
       const ix = s.position.x + s.normal.x * side * inner;
       const iz = s.position.z + s.normal.z * side * inner;
       const ox = s.position.x + s.normal.x * side * outer;
       const oz = s.position.z + s.normal.z * side * outer;
-      positions.push(ix, 0.01, iz, ox, 0.01, oz);
+      positions.push(ix, y, iz, ox, y, oz);
     }
     for (let i = 0; i < n; i++) {
       const a = i * 2;
@@ -411,11 +442,13 @@ export class Track {
     const indices: number[] = [];
     for (let i = 0; i < n; i++) {
       const s = this.samples[i];
+      const y0 = s.position.y + 0.02;
+      const y1 = s.position.y + 1.35;
       const ix = s.position.x + s.normal.x * side * inner;
       const iz = s.position.z + s.normal.z * side * inner;
       const ox = s.position.x + s.normal.x * side * outer;
       const oz = s.position.z + s.normal.z * side * outer;
-      positions.push(ix, 0.02, iz, ix, 1.35, iz, ox, 0.02, oz, ox, 1.35, oz);
+      positions.push(ix, y0, iz, ix, y1, iz, ox, y0, oz, ox, y1, oz);
     }
     for (let i = 0; i < n; i++) {
       const a = i * 4;
@@ -447,13 +480,13 @@ export class Track {
   /** Wide horizontal top of the barrier — solid, non-emissive. */
   private buildWallTopDeck(side: number, half: number): THREE.Mesh {
     const n = this.samples.length;
-    const y = 1.36;
     const inner = half + 0.02;
     const outer = half + DRIVE.wallDepth + 0.02;
     const positions: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i < n; i++) {
       const s = this.samples[i];
+      const y = s.position.y + 1.36;
       const ix = s.position.x + s.normal.x * side * inner;
       const iz = s.position.z + s.normal.z * side * inner;
       const ox = s.position.x + s.normal.x * side * outer;

@@ -178,6 +178,24 @@ export class Hud {
         <div class="brand">
           <div class="brand-mark">GR<span>ID</span></div>
           <div class="brand-sub">F1 Neuro Racing</div>
+          <div class="cockpit-telemetry top-telemetry" id="stats">
+            <div class="tel-cell">
+              <div class="tel-label">GEN</div>
+              <div class="tel-value" id="stat-gen">1</div>
+            </div>
+            <div class="tel-cell">
+              <div class="tel-label">BEST</div>
+              <div class="tel-value accent" id="stat-score">0</div>
+            </div>
+            <div class="tel-cell">
+              <div class="tel-label">STATUS</div>
+              <div class="tel-value" id="stat-alive">0</div>
+            </div>
+            <div class="tel-cell">
+              <div class="tel-label">TIME</div>
+              <div class="tel-value amber" id="stat-time">00:00.0</div>
+            </div>
+          </div>
         </div>
         <div class="top-controls">
           <div class="flow-steps" id="flow-steps">
@@ -188,6 +206,11 @@ export class Hud {
             <button type="button" data-mode="train">2 · Watch Sims</button>
             <button type="button" data-mode="watch" class="locked" id="btn-watch">Watch Champ</button>
             <button type="button" data-mode="race" class="locked" id="btn-race">3 · Race</button>
+          </div>
+          <div class="cockpit-actions top-actions" id="cockpit-actions">
+            <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
+            <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
+            <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">RACE</button>
           </div>
         </div>
       </div>
@@ -268,28 +291,9 @@ export class Hud {
         </div>
       </div>
 
-      <!-- Single F1 cockpit bar -->
+      <!-- Bottom race HUD: gauges + touch only (telemetry/actions live up top) -->
       <div class="cockpit" id="cockpit">
         <div class="cockpit-rail">
-          <div class="cockpit-telemetry" id="stats">
-            <div class="tel-cell">
-              <div class="tel-label">GEN</div>
-              <div class="tel-value" id="stat-gen">1</div>
-            </div>
-            <div class="tel-cell">
-              <div class="tel-label">BEST</div>
-              <div class="tel-value accent" id="stat-score">0</div>
-            </div>
-            <div class="tel-cell">
-              <div class="tel-label">STATUS</div>
-              <div class="tel-value" id="stat-alive">0</div>
-            </div>
-            <div class="tel-cell">
-              <div class="tel-label">TIME</div>
-              <div class="tel-value amber" id="stat-time">00:00.0</div>
-            </div>
-          </div>
-
           <div class="cockpit-center">
             <div class="cockpit-hint" id="help">
               <div class="cockpit-hint-title" id="help-title">GRID</div>
@@ -305,12 +309,6 @@ export class Hud {
               </div>
               <button type="button" class="touch-btn" data-touch="right">▶</button>
             </div>
-          </div>
-
-          <div class="cockpit-actions" id="cockpit-actions">
-            <button type="button" class="wheel-btn" data-action="next-circuit" title="Load next GP circuit">NEXT CIRCUIT</button>
-            <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
-            <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">RACE</button>
           </div>
         </div>
       </div>

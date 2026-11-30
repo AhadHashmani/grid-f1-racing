@@ -8,6 +8,7 @@ export class ChaseCamera {
   private currentPos = new THREE.Vector3();
   private currentLook = new THREE.Vector3();
   private initialized = false;
+  private shake = 0;
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.1, 600);
@@ -15,12 +16,20 @@ export class ChaseCamera {
 
   reset() {
     this.initialized = false;
+    this.shake = 0;
+  }
+
+  addShake(amount: number) {
+    this.shake = Math.min(1.4, this.shake + amount);
   }
 
   update(car: Car, dt: number) {
     const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), car.yaw);
+    const heightBoost = car.groundY;
     const offset = this.idealOffset.clone().applyQuaternion(quat).add(car.position);
+    offset.y += heightBoost + car.pitch * 1.5;
     const look = this.idealLook.clone().applyQuaternion(quat).add(car.position);
+    look.y += heightBoost + 0.4;
 
     // Speed-based camera pullback
     const speedPull = Math.min(Math.abs(car.speed) * 0.12, 4);
@@ -34,6 +43,14 @@ export class ChaseCamera {
       const follow = 1 - Math.exp(-6 * dt);
       this.currentPos.lerp(offset, follow);
       this.currentLook.lerp(look, follow);
+    }
+
+    if (this.shake > 0) {
+      const s = this.shake;
+      this.currentPos.x += (Math.random() - 0.5) * 0.55 * s;
+      this.currentPos.y += (Math.random() - 0.5) * 0.35 * s;
+      this.currentPos.z += (Math.random() - 0.5) * 0.55 * s;
+      this.shake = Math.max(0, this.shake - dt * 2.8);
     }
 
     this.camera.position.copy(this.currentPos);

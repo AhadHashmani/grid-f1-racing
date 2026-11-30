@@ -8,7 +8,7 @@ Build a circuit, watch a full swarm of neural cars learn it, then race the champ
 2. **Train** — watch every simulation car learn together from a wide overview  
 3. **Race** — unlocks after a bot finishes a lap; you (red) vs a faster polished champion (teal)
 
-Random / Next Circuit cycles eight large F1-inspired layouts (Monza, Spa, Suzuka…). Player and AI share the same race top speed; one flying lap after red → yellow → green lights.
+Random / Next Circuit cycles GP layouts (Monza, Spa, Suzuka, Corkscrew Hills, Infinity Loop…). Circuits have elevation — uphill/downhill grades affect accel. Wall hits bounce with sparks (no auto-respawn). Race HUD: dials at the bottom, telemetry/actions up top.
 
 ## Run locally
 

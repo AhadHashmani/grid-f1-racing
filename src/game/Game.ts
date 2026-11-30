@@ -4,6 +4,7 @@ import { SensorRays } from "../ai/SensorRays";
 import { Trainer } from "../ai/Trainer";
 import { ChaseCamera } from "../camera/ChaseCamera";
 import { Car } from "../car/Car";
+import { CrashSparks } from "../fx/CrashSparks";
 import { Input } from "../input/Input";
 import type { FastBrain } from "../sim/FastBrain";
 import { FastTrack } from "../sim/FastTrack";
@@ -11,6 +12,7 @@ import { DRIVE, RACE_DRIVE } from "../sim/driveParams";
 import { Track } from "../track/Track";
 import { TrackEditor } from "../track/TrackEditor";
 import { DEFAULT_CONTROL_POINTS, nextPredestinedLayout } from "../track/defaultTrack";
+import { elevationForCircuit, proceduralElevation } from "../track/elevation";
 import { DEFAULT_THEME, themeForCircuit, type TrackTheme } from "../track/trackThemes";
 import { Hud, type GameMode } from "../ui/Hud";
 
@@ -56,6 +58,8 @@ export class Game {
   private hemiLight: THREE.HemisphereLight | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
   private arenaProps = new THREE.Group();
+  private sparks = new CrashSparks();
+  private impactHudCooldown = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -80,7 +84,10 @@ export class Game {
     this.scene.add(this.track.meshGroup);
     this.scene.add(this.carGroup);
     this.scene.add(this.sensorGroup);
+    this.scene.add(this.sparks.group);
     this.sensorGroup.add(this.sensorRays.group);
+    // Default Monza elevation
+    this.track.setElevation(elevationForCircuit("monza"));
 
     this.buildWorld();
     this.editor = new TrackEditor(this.scene, this.chase.camera, this.track, this.renderer.domElement);
@@ -284,7 +291,7 @@ export class Game {
     cz /= this.track.controlPoints.length;
     this.overviewCenter.set(cx, 0, cz);
     // Lower / closer so solid barrier decks read in 3D (not a flat top-down sketch)
-    this.chase.setOrbitOverview(this.overviewCenter, 128, 72);
+    this.chase.setOrbitOverview(this.overviewCenter, 128, 88);
   }
 
   private handleAction(action: string) {
@@ -328,6 +335,7 @@ export class Game {
       case "reset-track":
         this.editor.resetToDefault(DEFAULT_CONTROL_POINTS);
         this.applyTheme(DEFAULT_THEME);
+        this.track.setElevation(elevationForCircuit("monza"));
         this.checkpoints = this.track.getCheckpointProgresses();
         this.trackDirty = true;
         this.trainer.setTrackHash(this.track.hashLayout());
@@ -369,11 +377,21 @@ export class Game {
     this.driveTrack = new FastTrack(this.track.controlPoints, this.track.width);
   }
 
+  /** Follow ribbon height + pitch so hills feel real in the chase cam. */
+  private syncCarToTrack(car: Car) {
+    car.groundY = this.track.heightAtProgress(car.lastProgress);
+    car.pitch = this.track.pitchAtProgress(car.lastProgress);
+    car.position.y = car.groundY;
+    car.syncMesh();
+  }
+
   /** Next curated grand-prix layout → theme + optional auto-train. */
   private loadNextCircuit(autoTrain: boolean) {
     const layout = nextPredestinedLayout();
     this.editor.resetToDefault(layout.points);
     this.applyTheme(themeForCircuit(layout.id));
+    const elev = elevationForCircuit(layout.id) ?? proceduralElevation(layout.id.length * 97);
+    this.track.setElevation(elev);
     this.checkpoints = this.track.getCheckpointProgresses();
     this.trackDirty = true;
     this.trainer.setTrackHash(this.track.hashLayout());
@@ -625,6 +643,9 @@ export class Game {
     if (!(this.mode === "race" && this.lightsPhase)) this.sessionTime += dt;
     this.frameCount += 1;
 
+    this.sparks.update(dt);
+    if (this.impactHudCooldown > 0) this.impactHudCooldown -= dt;
+
     if (this.mode === "edit") {
       this.setEditCamera();
       this.editor.updateVisuals(this.anim);
@@ -700,11 +721,24 @@ export class Game {
 
   private updateWatch(dt: number) {
     if (!this.watchCar || !this.watchBrain) return;
+    if (!this.watchCar.alive) {
+      this.watchCar.alive = true;
+      this.watchCar.setGhost(false);
+    }
     driveWithFastBrain(this.watchCar, this.watchBrain, this.track, dt, this.driveTrack, {
       aggression: 0.7,
+      keepGoing: true,
     });
-    this.watchCar.updateRaceProgress(this.track, this.checkpoints, Math.floor(this.sessionTime * 60), false);
-    if (!this.watchCar.alive || this.watchCar.lapCount >= 1) {
+    this.syncCarToTrack(this.watchCar);
+    this.watchCar.tickCrash(dt);
+    this.watchCar.updateRaceProgress(
+      this.track,
+      this.checkpoints,
+      Math.floor(this.sessionTime * 60),
+      false,
+      true,
+    );
+    if (this.watchCar.lapCount >= 1) {
       this.watchCar.reset(this.track, 0);
     }
     this.chase.update(this.watchCar, dt);
@@ -716,6 +750,8 @@ export class Game {
     // F1 start lights — cars held until green
     if (this.lightsPhase) {
       this.lightsTimer += dt;
+      this.syncCarToTrack(this.player);
+      if (this.rival) this.syncCarToTrack(this.rival);
       this.chase.update(this.player, dt);
       if (this.lightsPhase === "red" && this.lightsTimer >= RACE_DRIVE.lightRedSec) {
         this.lightsPhase = "yellow";
@@ -759,21 +795,69 @@ export class Game {
         this.player.position.z = after.z;
         this.player.syncMesh();
         if (after.hit) {
-          // Contact = scrub speed and keep racing (no auto DNF / retry)
-          this.player.speed *= after.breach ? 0.2 : 0.4;
+          // Soft bounce — stay on track, never respawn / ghost
           this.player.alive = true;
           this.player.setGhost(false);
-          this.player.lastProgress = after.progress;
-          this.hud.flashImpact();
+          // Keep progress continuous (avoid teleport snaps along the ribbon)
+          const dp = Math.abs(after.progress - this.player.lastProgress);
+          if (dp < 0.08 || dp > 0.92) this.player.lastProgress = after.progress;
+          const wallNx = Math.cos(this.player.yaw + Math.PI * 0.5);
+          const wallNz = Math.sin(this.player.yaw + Math.PI * 0.5);
+          // Prefer outward normal from lateral sign via sample
+          const sample = this.track.sampleAtProgress(this.player.lastProgress);
+          const lat =
+            (this.player.position.x - sample.position.x) * sample.normal.x +
+            (this.player.position.z - sample.position.z) * sample.normal.z;
+          const nx = Math.sign(lat || 1) * sample.normal.x;
+          const nz = Math.sign(lat || 1) * sample.normal.z;
+          const fresh = this.player.applyWallContact(nx || wallNx, nz || wallNz, after.breach);
+          if (fresh) {
+            this.sparks.burst(
+              this.player.position.x,
+              this.player.groundY + 0.3,
+              this.player.position.z,
+              nx,
+              nz,
+              after.breach ? 1.2 : 0.7,
+            );
+            this.chase.addShake(after.breach ? 0.85 : 0.4);
+            if (this.impactHudCooldown <= 0) {
+              this.hud.flashImpact();
+              this.impactHudCooldown = 0.35;
+            }
+          }
+          this.player.syncMesh();
         }
       } else if (this.track.resolveWall(this.player.position, this.player.lastProgress)) {
-        this.player.speed *= 0.35;
-        this.player.syncMesh();
         this.player.alive = true;
         this.player.setGhost(false);
-        this.hud.flashImpact();
+        const sample = this.track.sampleAtProgress(this.player.lastProgress);
+        const lat =
+          (this.player.position.x - sample.position.x) * sample.normal.x +
+          (this.player.position.z - sample.position.z) * sample.normal.z;
+        const nx = Math.sign(lat || 1) * sample.normal.x;
+        const nz = Math.sign(lat || 1) * sample.normal.z;
+        const fresh = this.player.applyWallContact(nx, nz, false);
+        if (fresh) {
+          this.sparks.burst(
+            this.player.position.x,
+            this.player.groundY + 0.3,
+            this.player.position.z,
+            nx,
+            nz,
+            0.6,
+          );
+          this.chase.addShake(0.35);
+          if (this.impactHudCooldown <= 0) {
+            this.hud.flashImpact();
+            this.impactHudCooldown = 0.35;
+          }
+        }
+        this.player.syncMesh();
       }
     }
+    this.syncCarToTrack(this.player);
+    this.player.tickCrash(dt);
     this.player.updateRaceProgress(
       this.track,
       this.checkpoints,
@@ -782,17 +866,17 @@ export class Game {
       true,
     );
 
-    if (this.rivalBrain) {
-      // Rival also keeps going after wall contact
+    if (this.rivalBrain && this.rival) {
       if (!this.rival.alive) {
         this.rival.alive = true;
         this.rival.setGhost(false);
-        this.rival.speed = Math.max(this.rival.speed, 6);
       }
       driveWithFastBrain(this.rival, this.rivalBrain, this.track, dt, this.driveTrack, {
         aggression: 0.88,
         keepGoing: true,
       });
+      this.syncCarToTrack(this.rival);
+      this.rival.tickCrash(dt);
       this.rival.updateRaceProgress(
         this.track,
         this.checkpoints,

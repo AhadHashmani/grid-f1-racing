@@ -31,7 +31,15 @@ export class Car {
   brakeMult: number;
   color: number;
   translucent = false;
+  /** Remaining crash shake time (seconds). */
+  crashTimer = 0;
+  crashIntensity = 0;
+  /** Visual pitch from track grade (radians). */
+  pitch = 0;
+  /** Surface height under the car. */
+  groundY = 0;
   private baseOpacityMaterials: OpacityMaterial[] = [];
+  private scrapeCooldown = 0;
 
   constructor(
     color = 0xe10600,
@@ -93,17 +101,64 @@ export class Car {
 
   /** Lightweight pose sync for swarm (no per-frame wobble math). */
   syncMeshFast() {
-    this.mesh.position.set(this.position.x, 0.28, this.position.z);
-    this.mesh.rotation.set(0, this.yaw, 0);
+    this.mesh.position.set(this.position.x, this.groundY + 0.28, this.position.z);
+    this.mesh.rotation.set(-this.pitch * 0.35, this.yaw, 0);
   }
 
   syncMesh() {
-    this.mesh.position.copy(this.position);
-    this.mesh.rotation.y = this.yaw;
+    const t = performance.now() * 0.001;
+    let shakeX = 0;
+    let shakeY = 0;
+    let shakeRoll = 0;
+    let shakePitch = 0;
+    if (this.crashTimer > 0) {
+      const k = this.crashIntensity * Math.min(1, this.crashTimer * 2.5);
+      shakeX = Math.sin(t * 55) * 0.12 * k;
+      shakeY = Math.abs(Math.sin(t * 70)) * 0.18 * k;
+      shakeRoll = Math.sin(t * 40) * 0.35 * k;
+      shakePitch = Math.cos(t * 32) * 0.22 * k;
+    }
+    this.mesh.position.set(
+      this.position.x + shakeX,
+      this.groundY + 0.05 + shakeY,
+      this.position.z,
+    );
     const lean = THREE.MathUtils.clamp(this.speed * 0.002, 0, 0.12);
-    this.mesh.rotation.z = Math.sin(performance.now() * 0.002) * 0.01;
-    this.mesh.position.y =
-      0.02 + Math.abs(Math.sin(performance.now() * 0.01 + this.speed)) * 0.01 * lean;
+    this.mesh.rotation.set(
+      -this.pitch + shakePitch,
+      this.yaw,
+      Math.sin(t * 2) * 0.01 + this.steerInput * -0.04 * lean + shakeRoll,
+    );
+  }
+
+  /** Trigger a bounce / scrape animation — never resets pose to spawn. */
+  triggerCrash(intensity = 1) {
+    this.crashIntensity = Math.max(this.crashIntensity, Math.min(1.4, intensity));
+    this.crashTimer = Math.max(this.crashTimer, 0.45 + intensity * 0.35);
+  }
+
+  tickCrash(dt: number) {
+    if (this.crashTimer > 0) this.crashTimer = Math.max(0, this.crashTimer - dt);
+    if (this.scrapeCooldown > 0) this.scrapeCooldown = Math.max(0, this.scrapeCooldown - dt);
+  }
+
+  /** Apply soft wall contact: scrub + yaw kick, rate-limited. Returns true if new impact. */
+  applyWallContact(wallNx: number, wallNz: number, hard: boolean): boolean {
+    const fresh = this.scrapeCooldown <= 0;
+    if (fresh) {
+      this.scrapeCooldown = hard ? 0.28 : 0.12;
+      this.triggerCrash(hard ? 1.15 : 0.55);
+      // Kick nose away from the barrier
+      const away = Math.atan2(wallNx, wallNz);
+      let dyaw = away - this.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      this.yaw += THREE.MathUtils.clamp(dyaw, -0.55, 0.55) * (hard ? 0.55 : 0.28);
+      this.speed *= hard ? 0.28 : 0.55;
+    } else if (this.speed > 3) {
+      this.speed *= 0.92;
+    }
+    return fresh;
   }
 
   /** Last frame steer input −1..1 (for cockpit + traction). */
@@ -121,12 +176,16 @@ export class Car {
     const speedNorm = Math.min(1, Math.abs(this.speed) / this.maxSpeed);
     // Traction control: cut drive when steering hard at speed
     const tcCut = Math.min(0.72, Math.abs(this.steerInput) * speedNorm * 0.85);
-    const driveScale = 1 - tcCut;
+    // Power curve — strong low-end, fades toward Vmax (real car pull)
+    const powerCurve = 1.15 - speedNorm * 0.85;
+    const driveScale = (1 - tcCut) * powerCurve;
+    // Hill load — uphill eats drive, downhill adds a little
+    const gradeLoad = THREE.MathUtils.clamp(1 - this.pitch * 1.8, 0.55, 1.25);
 
     if (controls.forward) {
       this.speed = Math.min(
         this.maxSpeed,
-        this.speed + this.acceleration * driveScale * dt,
+        this.speed + this.acceleration * driveScale * gradeLoad * dt,
       );
     } else if (controls.backward) {
       this.speed = Math.max(
@@ -188,7 +247,8 @@ export class Car {
     if (track.resolveWall(this.position, this.lastProgress)) {
       this.syncMesh();
       if (keepGoing) {
-        this.speed *= 0.35;
+        // Gentle scrape only — never ghost / respawn
+        if (this.speed > 2) this.speed *= 0.9;
         this.alive = true;
         this.setGhost(false);
       } else {
