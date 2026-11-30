@@ -21,6 +21,7 @@ export class Hud {
   private stepHint!: HTMLElement;
   private raceBtn!: HTMLButtonElement;
   private watchBtn!: HTMLButtonElement;
+  private startLights!: HTMLElement;
   private onMode: ((mode: GameMode) => void) | null = null;
   private onAction: ((action: string) => void) | null = null;
   private onTouch: ((control: "forward" | "left" | "right" | "brake", down: boolean) => void) | null =
@@ -248,6 +249,15 @@ export class Hud {
 
       <div class="race-banner" id="banner"></div>
 
+      <div class="start-lights" id="start-lights" aria-hidden="true">
+        <div class="start-lights-gantry">
+          <div class="start-light" data-tone="red"></div>
+          <div class="start-light" data-tone="yellow"></div>
+          <div class="start-light" data-tone="green"></div>
+        </div>
+        <div class="start-lights-label" id="start-lights-label">WAIT</div>
+      </div>
+
       <div class="overlay visible" id="overlay">
         <div class="overlay-card">
           <h1>GR<span>ID</span></h1>
@@ -279,6 +289,7 @@ export class Hud {
     this.stepHint = this.root.querySelector("#flow-steps")!;
     this.raceBtn = this.root.querySelector("#btn-race")!;
     this.watchBtn = this.root.querySelector("#btn-watch")!;
+    this.startLights = this.root.querySelector("#start-lights")!;
 
     this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) => {
       this.modeButtons[btn.dataset.mode!] = btn;
@@ -362,8 +373,8 @@ export class Hud {
       this.helpTitle.textContent = "Race";
       help.innerHTML = `
         <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — you are red</li>
-        <li>Teal car = trained champion</li>
-        <li>First to 2 laps wins</li>
+        <li>Brake hard into corners · one flying lap</li>
+        <li>Teal = champion · lights: red → yellow → green</li>
       `;
     } else if (mode === "watch") {
       this.helpTitle.textContent = "Champion";
@@ -399,7 +410,9 @@ export class Hud {
         ? `Lap ${opts.lap}`
         : `${opts.alive}${opts.lap > 0 ? ` · Lap ${opts.lap}` : ""}`;
     this.timeEl.textContent = formatTime(opts.timeSec);
-    this.speedEl.textContent = String(Math.round(Math.abs(opts.speed) * 8.2));
+    // Race pace maps higher — training still reads fine
+    const speedScale = opts.mode === "race" ? 7.4 : 8.2;
+    this.speedEl.textContent = String(Math.round(Math.abs(opts.speed) * speedScale));
     if (opts.progress != null) {
       const pct = Math.max(0, Math.min(100, opts.progress * 100));
       this.progressFill.style.width = `${pct}%`;
@@ -424,6 +437,24 @@ export class Hud {
       () => this.banner.classList.remove("show"),
       ms,
     );
+  }
+
+  /** F1-style start gantry: red → yellow → green. */
+  showStartLights(phase: "red" | "yellow" | "green") {
+    this.startLights.classList.add("visible");
+    this.startLights.setAttribute("aria-hidden", "false");
+    this.startLights.dataset.phase = phase;
+    const label = this.startLights.querySelector("#start-lights-label");
+    if (label) {
+      label.textContent =
+        phase === "red" ? "RED" : phase === "yellow" ? "YELLOW" : "GREEN";
+    }
+  }
+
+  hideStartLights() {
+    this.startLights.classList.remove("visible");
+    this.startLights.removeAttribute("data-phase");
+    this.startLights.setAttribute("aria-hidden", "true");
   }
 
   showResult(title: string, detail: string, actions: { label: string; action: string; primary?: boolean }[]) {

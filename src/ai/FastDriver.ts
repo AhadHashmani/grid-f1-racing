@@ -201,15 +201,18 @@ export function driveWithFastBrain(
 
   // Sub-step + swept wall clamp (CCD-style — same anti-tunnel idea as training)
   const prefer = progress;
-  const moveDist = Math.abs(car.speed) * dt + DRIVE.accel * dt * dt;
-  const subSteps = Math.max(1, Math.min(12, Math.ceil(moveDist / DRIVE.wallStep)));
+  const moveDist = Math.abs(car.speed) * dt + car.acceleration * dt * dt;
+  const subSteps = Math.max(1, Math.min(16, Math.ceil(moveDist / DRIVE.wallStep)));
   const sdt = dt / subSteps;
+  // Scale wall-approach speed cap with this car's race pace (training cars stay gentle)
+  const pace = Math.max(1, car.maxSpeed / DRIVE.maxSpeed);
+  const frontCap = (DRIVE.frontMin + front * DRIVE.frontScale) * pace;
   for (let s = 0; s < subSteps; s++) {
     const x0 = car.position.x;
     const z0 = car.position.z;
     car.applyAnalog(out[0], out[1], out[2], sdt);
     if (front < DRIVE.frontSlow) {
-      car.speed = Math.min(car.speed, DRIVE.frontMin + front * DRIVE.frontScale);
+      car.speed = Math.min(car.speed, frontCap);
     }
     if (fastTrack) {
       const after = fastTrack.resolveMove(

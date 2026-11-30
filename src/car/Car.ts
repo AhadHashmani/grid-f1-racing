@@ -27,6 +27,8 @@ export class Car {
   maxSpeed: number;
   rotSpeed: number;
   acceleration: number;
+  /** Extra brake bite for race cars (multiply on pedal brake). */
+  brakeMult: number;
   color: number;
   translucent = false;
   private baseOpacityMaterials: OpacityMaterial[] = [];
@@ -37,11 +39,13 @@ export class Car {
     rotSpeed: number = DRIVE.rotSpeed,
     acceleration: number = DRIVE.accel,
     detailed = true,
+    brakeMult: number = DRIVE.brakeMult,
   ) {
     this.color = color;
     this.maxSpeed = maxSpeed;
     this.rotSpeed = rotSpeed;
     this.acceleration = acceleration;
+    this.brakeMult = brakeMult;
     this.mesh = createF1CarMesh(color, detailed);
     this.cacheMaterials();
   }
@@ -108,14 +112,18 @@ export class Car {
     if (controls.forward) {
       this.speed = Math.min(this.speed + this.acceleration * dt, this.maxSpeed);
     } else if (controls.backward) {
-      this.speed = Math.max(this.speed - this.acceleration * 1.2 * dt, -this.maxSpeed * 0.4);
+      // Hard race braking — managing speed into corners is the skill
+      this.speed = Math.max(
+        0,
+        this.speed - this.acceleration * Math.max(1.35, this.brakeMult) * dt,
+      );
     } else {
-      const drag = this.acceleration * 0.35 * dt;
+      const drag = this.acceleration * 0.28 * dt;
       if (this.speed > 0) this.speed = Math.max(0, this.speed - drag);
       else if (this.speed < 0) this.speed = Math.min(0, this.speed + drag);
     }
 
-    const steerFactor = THREE.MathUtils.clamp(Math.abs(this.speed) / this.maxSpeed, 0.35, 1);
+    const steerFactor = THREE.MathUtils.clamp(Math.abs(this.speed) / this.maxSpeed, 0.28, 1);
     if (controls.left && !controls.right) this.yaw += this.rotSpeed * steerFactor * dt;
     if (controls.right && !controls.left) this.yaw -= this.rotSpeed * steerFactor * dt;
 
@@ -128,7 +136,7 @@ export class Car {
   applyAnalog(throttle: number, steer: number, brake: number, dt: number) {
     if (!this.alive) return;
     if (brake > DRIVE.brakeThresh && throttle < DRIVE.throttleThresh) {
-      this.speed = Math.max(0, this.speed - this.acceleration * DRIVE.brakeMult * dt);
+      this.speed = Math.max(0, this.speed - this.acceleration * this.brakeMult * dt);
     } else {
       this.speed = Math.min(
         this.maxSpeed,

@@ -46,6 +46,26 @@ export const DRIVE = {
   wallDepth: 1.35,
 } as const;
 
+/**
+ * Race-only pace — much faster than training so throttle/brake are the skill.
+ * Player gets the higher top end; rival stays hot but not free-win.
+ */
+export const RACE_DRIVE = {
+  playerMaxSpeed: 48,
+  playerAccel: 34,
+  playerBrakeMult: 2.85,
+  rivalMaxSpeed: 40,
+  rivalAccel: 28,
+  rivalBrakeMult: 2.2,
+  rotSpeed: 2.15,
+  /** Single flying lap. */
+  laps: 1,
+  /** Red → yellow → green hold times (seconds). */
+  lightRedSec: 0.85,
+  lightYellowSec: 0.75,
+  lightGreenHoldSec: 0.45,
+} as const;
+
 /** Driveable half-width (asphalt edge minus car body). */
 export function driveHalf(trackWidth: number): number {
   return trackWidth * 0.5 - DRIVE.carHalf;

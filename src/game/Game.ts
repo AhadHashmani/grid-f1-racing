@@ -7,7 +7,7 @@ import { Car } from "../car/Car";
 import { Input } from "../input/Input";
 import type { FastBrain } from "../sim/FastBrain";
 import { FastTrack } from "../sim/FastTrack";
-import { DRIVE } from "../sim/driveParams";
+import { DRIVE, RACE_DRIVE } from "../sim/driveParams";
 import { Track } from "../track/Track";
 import { TrackEditor } from "../track/TrackEditor";
 import { DEFAULT_CONTROL_POINTS, nextPredestinedLayout } from "../track/defaultTrack";
@@ -35,8 +35,11 @@ export class Game {
   private watchBrain: FastBrain | null = null;
   private checkpoints: number[] = [];
   private sessionTime = 0;
-  private raceLaps = 2;
+  private raceLaps = RACE_DRIVE.laps;
   private finished = false;
+  /** Race start lights: red → yellow → green → go. Null when racing. */
+  private lightsPhase: "red" | "yellow" | "green" | null = null;
+  private lightsTimer = 0;
   private overviewCenter = new THREE.Vector3(0, 0, 0);
   private anim = 0;
   private frameCount = 0;
@@ -428,6 +431,9 @@ export class Game {
     this.watchCar = null;
     this.watchBrain = null;
     this.rivalBrain = null;
+    this.lightsPhase = null;
+    this.lightsTimer = 0;
+    this.hud.hideStartLights();
 
     if (mode === "watch" || mode === "race") {
       if (!this.hasTrainedChampion()) {
@@ -494,23 +500,36 @@ export class Game {
     }
     this.rivalBrain = (this.trainer.champion ?? brain).clone();
 
-    // Player is fair; rival is the faster race machine
-    this.player = new Car(0xe10600, DRIVE.maxSpeed, DRIVE.rotSpeed, DRIVE.accel);
+    // F1 pace — player has the higher top speed; braking is the skill gap
+    this.player = new Car(
+      0xe10600,
+      RACE_DRIVE.playerMaxSpeed,
+      RACE_DRIVE.rotSpeed,
+      RACE_DRIVE.playerAccel,
+      true,
+      RACE_DRIVE.playerBrakeMult,
+    );
     this.rival = new Car(
       0x00d2be,
-      DRIVE.maxSpeed * 1.22,
-      DRIVE.rotSpeed * 1.06,
-      DRIVE.accel * 1.18,
+      RACE_DRIVE.rivalMaxSpeed,
+      RACE_DRIVE.rotSpeed * 1.04,
+      RACE_DRIVE.rivalAccel,
+      true,
+      RACE_DRIVE.rivalBrakeMult,
     );
     this.player.reset(this.track, -1);
     this.rival.reset(this.track, 1);
-    // Small roll so the bot doesn't get boxed at the lights
-    this.rival.speed = 4.5;
-    this.raceLaps = 2;
+    this.player.speed = 0;
+    this.rival.speed = 0;
+    this.raceLaps = RACE_DRIVE.laps;
+    this.sessionTime = 0;
+    this.finished = false;
+    this.lightsPhase = "red";
+    this.lightsTimer = 0;
     this.carGroup.add(this.player.mesh, this.rival.mesh);
     this.chase.reset();
     this.chase.update(this.player, 1);
-    this.hud.showBanner("LIGHTS OUT · BEAT THE BOT");
+    this.hud.showStartLights("red");
   }
 
   private clearCars() {
@@ -593,7 +612,8 @@ export class Game {
     const dt = Math.min((now - this.lastFrameMs) / 1000, 0.05);
     this.lastFrameMs = now;
     this.anim += dt;
-    this.sessionTime += dt;
+    // Race clock starts after green — don't count the light sequence
+    if (!(this.mode === "race" && this.lightsPhase)) this.sessionTime += dt;
     this.frameCount += 1;
 
     if (this.mode === "edit") {
@@ -684,10 +704,33 @@ export class Game {
   private updateRace(dt: number) {
     if (!this.player || !this.rival || this.finished) return;
 
+    // F1 start lights — cars held until green
+    if (this.lightsPhase) {
+      this.lightsTimer += dt;
+      this.chase.update(this.player, dt);
+      if (this.lightsPhase === "red" && this.lightsTimer >= RACE_DRIVE.lightRedSec) {
+        this.lightsPhase = "yellow";
+        this.lightsTimer = 0;
+        this.hud.showStartLights("yellow");
+      } else if (this.lightsPhase === "yellow" && this.lightsTimer >= RACE_DRIVE.lightYellowSec) {
+        this.lightsPhase = "green";
+        this.lightsTimer = 0;
+        this.hud.showStartLights("green");
+        this.hud.showBanner("LIGHTS OUT · 1 LAP", 1800);
+      } else if (this.lightsPhase === "green" && this.lightsTimer >= RACE_DRIVE.lightGreenHoldSec) {
+        this.lightsPhase = null;
+        this.lightsTimer = 0;
+        this.sessionTime = 0;
+        this.hud.hideStartLights();
+      }
+      return;
+    }
+
     const controls = this.input.getRacingControls();
     // Sub-step + swept CCD so race mode can't tunnel through barriers
-    const moveGuess = Math.abs(this.player.speed) * dt + DRIVE.accel * dt * dt;
-    const subs = Math.max(1, Math.min(12, Math.ceil(moveGuess / DRIVE.wallStep)));
+    const moveGuess =
+      Math.abs(this.player.speed) * dt + this.player.acceleration * dt * dt;
+    const subs = Math.max(1, Math.min(16, Math.ceil(moveGuess / DRIVE.wallStep)));
     const sdt = dt / subs;
     const ft = this.driveTrack;
     for (let s = 0; s < subs; s++) {
@@ -733,11 +776,12 @@ export class Game {
       const laps = this.rival.lapCount;
       this.rival.reset(this.track, 1);
       this.rival.lapCount = laps;
-      this.rival.speed = 7;
+      this.rival.speed = 10;
     }
 
     if (!this.player.alive) {
       this.finished = true;
+      this.hud.hideStartLights();
       this.hud.showResult("DNF", "You left the racing line. Reset and attack the lap again.", [
         { label: "Retry", action: "retry-race", primary: true },
         { label: "Edit Track", action: "start-edit" },
@@ -750,14 +794,15 @@ export class Game {
 
     if (this.player.lapCount >= this.raceLaps || this.rival.lapCount >= this.raceLaps) {
       this.finished = true;
+      this.hud.hideStartLights();
       const playerWins =
         this.player.lapCount > this.rival.lapCount ||
         (this.player.lapCount === this.rival.lapCount && this.player.score >= this.rival.score);
       this.hud.showResult(
         playerWins ? "P1" : "P2",
         playerWins
-          ? `You beat the champion in ${this.sessionTime.toFixed(1)}s.`
-          : `The ML bot took it in ${this.sessionTime.toFixed(1)}s. Retrain or reshape the circuit.`,
+          ? `You took the flying lap in ${this.sessionTime.toFixed(1)}s.`
+          : `The ML bot took the lap in ${this.sessionTime.toFixed(1)}s. Retrain or reshape the circuit.`,
         [
           { label: "Rematch", action: "retry-race", primary: true },
           { label: "Train AI", action: "start-train" },
