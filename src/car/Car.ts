@@ -85,6 +85,11 @@ export class Car {
     this.frameOfLastCp = 0;
     this.lastProgress = 0;
     this.bestProgress = 0;
+    const ride = track.rideAtProgress(0);
+    this.groundY = ride.y;
+    this.pitch = ride.pitch;
+    this.position.y = ride.y;
+    this.crashTimer = 0;
     this.setGhost(false);
     this.syncMesh();
   }
@@ -99,10 +104,13 @@ export class Car {
     }
   }
 
-  /** Lightweight pose sync for swarm (no per-frame wobble math). */
+  /**
+   * Tire bottoms sit at local y=0 — place the mesh origin on the asphalt
+   * and pitch to the road so all four wheels stay planted on ramps.
+   */
   syncMeshFast() {
-    this.mesh.position.set(this.position.x, this.groundY + 0.28, this.position.z);
-    this.mesh.rotation.set(-this.pitch * 0.35, this.yaw, 0);
+    this.mesh.position.set(this.position.x, this.groundY, this.position.z);
+    this.mesh.rotation.set(-this.pitch, this.yaw, 0);
   }
 
   syncMesh() {
@@ -113,21 +121,22 @@ export class Car {
     let shakePitch = 0;
     if (this.crashTimer > 0) {
       const k = this.crashIntensity * Math.min(1, this.crashTimer * 2.5);
-      shakeX = Math.sin(t * 55) * 0.12 * k;
-      shakeY = Math.abs(Math.sin(t * 70)) * 0.18 * k;
-      shakeRoll = Math.sin(t * 40) * 0.35 * k;
-      shakePitch = Math.cos(t * 32) * 0.22 * k;
+      shakeX = Math.sin(t * 55) * 0.1 * k;
+      shakeY = Math.abs(Math.sin(t * 70)) * 0.12 * k;
+      shakeRoll = Math.sin(t * 40) * 0.28 * k;
+      shakePitch = Math.cos(t * 32) * 0.15 * k;
     }
+    // Origin on asphalt; tire radius already lifts the body
     this.mesh.position.set(
       this.position.x + shakeX,
-      this.groundY + 0.05 + shakeY,
+      this.groundY + shakeY,
       this.position.z,
     );
-    const lean = THREE.MathUtils.clamp(this.speed * 0.002, 0, 0.12);
+    const lean = THREE.MathUtils.clamp(this.speed * 0.002, 0, 0.1);
     this.mesh.rotation.set(
       -this.pitch + shakePitch,
       this.yaw,
-      Math.sin(t * 2) * 0.01 + this.steerInput * -0.04 * lean + shakeRoll,
+      this.steerInput * -0.035 * lean + shakeRoll,
     );
   }
 

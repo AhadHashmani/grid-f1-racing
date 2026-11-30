@@ -209,11 +209,15 @@ export class Game {
     this.worldRoot.add(amb);
 
     this.groundMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(280, 72),
-      new THREE.MeshStandardMaterial({ color: 0x2f4a22, roughness: 0.92, metalness: 0.02 }),
+      new THREE.CircleGeometry(280, 96),
+      new THREE.MeshStandardMaterial({
+        map: this.makeMowedGrassTexture(0x3a6b2e),
+        roughness: 0.9,
+        metalness: 0.02,
+      }),
     );
     this.groundMesh.rotation.x = -Math.PI / 2;
-    this.groundMesh.position.y = -0.04;
+    this.groundMesh.position.y = -0.06;
     this.worldRoot.add(this.groundMesh);
     this.worldRoot.add(this.arenaProps);
 
@@ -237,13 +241,47 @@ export class Game {
     if (this.fillLight) this.fillLight.intensity = 0.4;
     if (this.groundMesh) {
       const mat = this.groundMesh.material as THREE.MeshStandardMaterial;
-      mat.color.setHex(theme.ground);
-      mat.emissive = new THREE.Color(theme.emissive);
-      mat.emissiveIntensity = 0.02;
+      if (mat.map) mat.map.dispose();
+      mat.map = this.makeMowedGrassTexture(theme.ground);
+      mat.color.setHex(0xffffff);
+      mat.emissive = new THREE.Color(0x000000);
+      mat.emissiveIntensity = 0;
       mat.needsUpdate = true;
     }
     this.track.setTheme(theme);
     this.rebuildArenaProps(theme);
+  }
+
+  /** Striped paddock grass — lighter/darker bands like a real infield. */
+  private makeMowedGrassTexture(base: number): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d")!;
+    const r = (base >> 16) & 255;
+    const g = (base >> 8) & 255;
+    const b = base & 255;
+    const stripe = 28;
+    for (let y = 0; y < size; y += stripe) {
+      const lit = (Math.floor(y / stripe) % 2) === 0;
+      const dr = lit ? 18 : -14;
+      const dg = lit ? 22 : -10;
+      const db = lit ? 12 : -8;
+      ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, r + dr))},${Math.max(0, Math.min(255, g + dg))},${Math.max(0, Math.min(255, b + db))})`;
+      ctx.fillRect(0, y, size, stripe);
+    }
+    for (let i = 0; i < 900; i++) {
+      const n = (Math.random() * 20 - 10) | 0;
+      ctx.fillStyle = `rgba(${Math.max(0, r + n)},${Math.max(0, g + n)},${Math.max(0, b + n)},0.35)`;
+      ctx.fillRect((Math.random() * size) | 0, (Math.random() * size) | 0, 2, 2);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(14, 14);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private rebuildArenaProps(theme: TrackTheme) {
@@ -260,6 +298,8 @@ export class Game {
       });
     }
 
+    this.buildInfieldPark(theme);
+
     const standMat = new THREE.MeshStandardMaterial({
       color: theme.prop,
       roughness: 0.7,
@@ -275,10 +315,9 @@ export class Game {
       roughness: 0.45,
       metalness: 0.2,
       emissive: new THREE.Color(theme.accent),
-      emissiveIntensity: 0.15,
+      emissiveIntensity: 0.12,
     });
 
-    // Grandstand blocks around the circuit
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2 + 0.2;
       const r = 105;
@@ -292,7 +331,6 @@ export class Game {
       this.arenaProps.add(roof);
     }
 
-    // Marshall posts / gantry hints
     for (let i = 0; i < 10; i++) {
       const ang = (i / 10) * Math.PI * 2;
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.2, 0.35), standMat);
@@ -301,6 +339,138 @@ export class Game {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.5), accent);
       lamp.position.set(Math.cos(ang) * 88, 4.4, Math.sin(ang) * 88);
       this.arenaProps.add(lamp);
+    }
+  }
+
+  /** Creative circuit infield — lake, paths, trees, flower beds, plaza. */
+  private buildInfieldPark(theme: TrackTheme) {
+    const pathMat = new THREE.MeshStandardMaterial({
+      color: 0xc4b89a,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    const waterMat = new THREE.MeshPhysicalMaterial({
+      color: 0x2a6a8a,
+      roughness: 0.08,
+      metalness: 0.15,
+      transmission: 0.35,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const flowerA = new THREE.MeshStandardMaterial({
+      color: 0xe85d4c,
+      roughness: 0.55,
+      metalness: 0.05,
+    });
+    const flowerB = new THREE.MeshStandardMaterial({
+      color: 0xf2c14e,
+      roughness: 0.55,
+      metalness: 0.05,
+    });
+    const flowerC = new THREE.MeshStandardMaterial({
+      color: 0xd4e4f7,
+      roughness: 0.5,
+      metalness: 0.05,
+    });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3424, roughness: 0.9 });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0x2f6b38,
+      roughness: 0.85,
+      metalness: 0.02,
+    });
+    const plazaMat = new THREE.MeshStandardMaterial({
+      color: 0x8a9098,
+      roughness: 0.7,
+      metalness: 0.12,
+    });
+    const hedgeMat = new THREE.MeshStandardMaterial({
+      color: 0x245c2e,
+      roughness: 0.88,
+    });
+
+    // Central lake
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(18, 48), waterMat);
+    lake.rotation.x = -Math.PI / 2;
+    lake.position.y = -0.02;
+    this.arenaProps.add(lake);
+    const lakeRing = new THREE.Mesh(
+      new THREE.RingGeometry(18, 20.5, 48),
+      new THREE.MeshStandardMaterial({ color: 0x5a4a32, roughness: 0.9 }),
+    );
+    lakeRing.rotation.x = -Math.PI / 2;
+    lakeRing.position.y = -0.01;
+    this.arenaProps.add(lakeRing);
+
+    // Cross paths through the infield
+    for (const rot of [0, Math.PI / 2]) {
+      const path = new THREE.Mesh(new THREE.PlaneGeometry(72, 3.2), pathMat);
+      path.rotation.x = -Math.PI / 2;
+      path.rotation.z = rot;
+      path.position.y = -0.03;
+      this.arenaProps.add(path);
+    }
+    const ringPath = new THREE.Mesh(new THREE.RingGeometry(28, 31, 64), pathMat);
+    ringPath.rotation.x = -Math.PI / 2;
+    ringPath.position.y = -0.025;
+    this.arenaProps.add(ringPath);
+
+    // Plaza / podium island
+    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.5, 0.35, 24), plazaMat);
+    plaza.position.y = 0.12;
+    this.arenaProps.add(plaza);
+    const sculpture = new THREE.Mesh(
+      new THREE.TorusKnotGeometry(1.6, 0.35, 80, 12),
+      new THREE.MeshStandardMaterial({
+        color: theme.accent,
+        metalness: 0.65,
+        roughness: 0.25,
+      }),
+    );
+    sculpture.position.y = 2.4;
+    this.arenaProps.add(sculpture);
+
+    // Flower beds
+    const beds: [number, number, THREE.Material][] = [
+      [-22, -14, flowerA],
+      [24, -12, flowerB],
+      [-18, 20, flowerC],
+      [20, 18, flowerA],
+      [0, 34, flowerB],
+      [0, -36, flowerC],
+    ];
+    for (const [x, z, mat] of beds) {
+      const bed = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.25, 16), hedgeMat);
+      bed.position.set(x, 0.05, z);
+      this.arenaProps.add(bed);
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.35, 6, 6), mat);
+        bloom.position.set(x + Math.cos(ang) * 1.8, 0.45, z + Math.sin(ang) * 1.8);
+        this.arenaProps.add(bloom);
+      }
+    }
+
+    // Tree clusters
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + 0.15;
+      const rad = 38 + (i % 3) * 6;
+      const x = Math.cos(ang) * rad;
+      const z = Math.sin(ang) * rad;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 3.2, 6), trunkMat);
+      trunk.position.set(x, 1.5, z);
+      this.arenaProps.add(trunk);
+      const canopy = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2 + (i % 3) * 0.35, 0), canopyMat);
+      canopy.position.set(x, 4.0 + (i % 2) * 0.4, z);
+      this.arenaProps.add(canopy);
+    }
+
+    // Hedge maze arcs near center
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2;
+      const hedge = new THREE.Mesh(new THREE.BoxGeometry(8, 1.4, 0.7), hedgeMat);
+      hedge.position.set(Math.cos(ang) * 26, 0.6, Math.sin(ang) * 26);
+      hedge.lookAt(0, 0.6, 0);
+      this.arenaProps.add(hedge);
     }
   }
 
@@ -401,11 +571,12 @@ export class Game {
     this.driveTrack = new FastTrack(this.track.controlPoints, this.track.width);
   }
 
-  /** Follow ribbon height + pitch so hills feel real in the chase cam. */
+  /** Seat the car on the ribbon — wheelbase-averaged height + true pitch. */
   private syncCarToTrack(car: Car) {
-    car.groundY = this.track.heightAtProgress(car.lastProgress);
-    car.pitch = this.track.pitchAtProgress(car.lastProgress);
-    car.position.y = car.groundY;
+    const ride = this.track.rideAtProgress(car.lastProgress);
+    car.groundY = ride.y;
+    car.pitch = ride.pitch;
+    car.position.y = ride.y;
     car.syncMesh();
   }
 
@@ -625,10 +796,10 @@ export class Game {
       const car = this.visualCars[i];
       if (!a) continue;
       const progress = a.progress ?? 0;
-      const gy = this.track.heightAtProgress(progress);
-      car.groundY = gy;
-      car.pitch = this.track.pitchAtProgress(progress);
-      car.position.set(a.x, gy, a.z);
+      const ride = this.track.rideAtProgress(progress);
+      car.groundY = ride.y;
+      car.pitch = ride.pitch;
+      car.position.set(a.x, ride.y, a.z);
       car.yaw = a.yaw;
       car.speed = a.speed;
       car.alive = a.alive;
@@ -638,7 +809,7 @@ export class Game {
       car.mesh.scale.setScalar(isLeader ? 1.14 + Math.sin(this.leaderPulse) * 0.04 : 1);
       car.syncMeshFast();
       const fitness = Math.min(1, a.score / bestScore);
-      this.trainAura.updateCar(i, a.x, gy, a.z, a.alive, isLeader, fitness);
+      this.trainAura.updateCar(i, a.x, ride.y, a.z, a.alive, isLeader, fitness);
     }
 
     // Sensor rays every other frame — big CPU win, still readable
@@ -653,7 +824,7 @@ export class Game {
         this.senseBuf,
         this.trainer.fast?.track ?? this.driveTrack,
       );
-      const ly = this.track.heightAtProgress(lead.progress ?? 0);
+      const ly = this.track.rideAtProgress(lead.progress ?? 0).y;
       this.sensorRays.update(lead.x, ly + 0.35, lead.z, lead.yaw, this.senseBuf);
       this.sensorRays.setVisible(true);
     } else if (!lead?.alive) {

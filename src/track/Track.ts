@@ -80,8 +80,21 @@ export class Track {
   }
 
   pitchAtProgress(progress: number): number {
-    // Amplify visual pitch so climbs/descents read clearly in chase cam
-    return Math.atan(gradeAt(progress, this.elevation, this.totalLength) * 1.65);
+    // True grade — must match asphalt so all four wheels sit on the road
+    return Math.atan(gradeAt(progress, this.elevation, this.totalLength));
+  }
+
+  /** Height + pitch across a short wheelbase so the car sits flush on ramps. */
+  rideAtProgress(progress: number, wheelbase = 2.45): { y: number; pitch: number } {
+    const half = wheelbase * 0.5;
+    const len = Math.max(this.totalLength, 1);
+    const dP = half / len;
+    const yR = this.heightAtProgress(progress - dP);
+    const yF = this.heightAtProgress(progress + dP);
+    return {
+      y: (yR + yF) * 0.5,
+      pitch: Math.atan2(yF - yR, wheelbase),
+    };
   }
 
   /** Earth bank under elevated asphalt so hills look solid, not floating. */
