@@ -4,23 +4,23 @@ import { isCleanLayout, sanitizeControlPoints } from "./layoutSanitize";
 
 export { CURATED_CIRCUITS, pickPredestinedTrack } from "./curatedTracks";
 
-/** Default circuit — Monza-style stadium with Ascari kink (XZ plane). */
+/** Default circuit — large Monza-style stadium with Ascari kink (XZ plane). */
 export const DEFAULT_CONTROL_POINTS: ControlPoint[] = [
-  { x: -72, z: -17.1 },
-  { x: -72, z: 17.1 },
-  { x: -32.4, z: 38 },
-  { x: 32.4, z: 38 },
-  { x: 72, z: 17.1 },
-  { x: 72, z: -17.1 },
-  { x: 32.4, z: -38 },
-  { x: 12, z: -22 },
-  { x: -32.4, z: -38 },
+  { x: -111.6, z: -26.51 },
+  { x: -111.6, z: 26.51 },
+  { x: -50.22, z: 58.9 },
+  { x: 50.22, z: 58.9 },
+  { x: 111.6, z: 26.51 },
+  { x: 111.6, z: -26.51 },
+  { x: 50.22, z: -58.9 },
+  { x: 18.6, z: -34.1 },
+  { x: -50.22, z: -58.9 },
 ];
 
-/** Slightly wider asphalt so walls read clearly and bots have room to learn. */
-export const TRACK_WIDTH = 16;
-/** Denser samples = smoother continuous walls on generated layouts. */
-export const TRACK_SAMPLES = 240;
+/** Wider asphalt for grand-prix scale circuits. */
+export const TRACK_WIDTH = 18;
+/** Denser samples = smoother continuous walls on large layouts. */
+export const TRACK_SAMPLES = 320;
 
 /**
  * Build a real closed racing loop: points in angular order with smooth

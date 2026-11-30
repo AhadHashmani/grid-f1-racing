@@ -64,10 +64,12 @@ export class Game {
       powerPreference: "high-performance",
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.domElement.style.zIndex = "0";
     this.renderer.domElement.style.position = "absolute";
     this.renderer.domElement.style.pointerEvents = "none";
@@ -181,16 +183,16 @@ export class Game {
 
   private buildWorld() {
     this.scene.add(this.worldRoot);
-    this.hemiLight = new THREE.HemisphereLight(0x9eb7ff, 0x1a1510, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0x9eb7ff, 0x1a1510, 1.2);
     this.worldRoot.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff2dd, 0.95);
-    this.sunLight.position.set(40, 70, 20);
+    this.sunLight = new THREE.DirectionalLight(0xfff2dd, 1.2);
+    this.sunLight.position.set(50, 90, 30);
     this.worldRoot.add(this.sunLight);
 
     this.groundMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(170, 48),
-      new THREE.MeshLambertMaterial({ color: 0x152012 }),
+      new THREE.CircleGeometry(260, 64),
+      new THREE.MeshStandardMaterial({ color: 0x152012, roughness: 0.95, metalness: 0.02 }),
     );
     this.groundMesh.rotation.x = -Math.PI / 2;
     this.groundMesh.position.y = -0.02;
@@ -203,17 +205,17 @@ export class Game {
   /** Abstract arena lighting + sky for the active circuit theme. */
   private applyTheme(theme: TrackTheme) {
     this.scene.background = new THREE.Color(theme.sky);
-    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear * 1.35, theme.fogFar * 1.55);
     if (this.hemiLight) {
       this.hemiLight.color.setHex(theme.hemiSky);
       this.hemiLight.groundColor.setHex(theme.hemiGround);
     }
     if (this.sunLight) this.sunLight.color.setHex(theme.sun);
     if (this.groundMesh) {
-      const mat = this.groundMesh.material as THREE.MeshLambertMaterial;
+      const mat = this.groundMesh.material as THREE.MeshStandardMaterial;
       mat.color.setHex(theme.ground);
       mat.emissive = new THREE.Color(theme.emissive);
-      mat.emissiveIntensity = 0.05;
+      mat.emissiveIntensity = 0.04;
       mat.needsUpdate = true;
     }
     this.track.setTheme(theme);
@@ -282,7 +284,7 @@ export class Game {
     cz /= this.track.controlPoints.length;
     this.overviewCenter.set(cx, 0, cz);
     // Lower / closer so solid barrier decks read in 3D (not a flat top-down sketch)
-    this.chase.setOrbitOverview(this.overviewCenter, 88, 52);
+    this.chase.setOrbitOverview(this.overviewCenter, 128, 72);
   }
 
   private handleAction(action: string) {
@@ -335,21 +337,10 @@ export class Game {
         this.setEditCamera();
         this.hud.showBanner("TRACK RESET");
         break;
-      case "random-track": {
-        // Predestined abstract circuit (pre-tested) → jump straight into swarm training
-        const layout = nextPredestinedLayout();
-        this.editor.resetToDefault(layout.points);
-        this.applyTheme(themeForCircuit(layout.id));
-        this.checkpoints = this.track.getCheckpointProgresses();
-        this.trackDirty = true;
-        this.trainer.setTrackHash(this.track.hashLayout());
-        this.trainer.champion = null;
-        this.trainer.fastLearn = false;
-        this.refreshDriveTrack();
-        this.refreshReadyState();
-        this.fitOverview();
-        this.hud.showBanner(`${layout.name.toUpperCase()} · ABSTRACT`, 2400);
-        this.beginTraining(true);
+      case "random-track":
+      case "next-circuit": {
+        // Cycle predestined GP circuits; keep rolling until you like the layout
+        this.loadNextCircuit(true);
         break;
       }
       case "retrain-fresh":
@@ -369,13 +360,31 @@ export class Game {
   }
 
   private setEditCamera() {
-    this.chase.camera.position.set(this.overviewCenter.x, 110, this.overviewCenter.z + 8);
+    this.chase.camera.position.set(this.overviewCenter.x, 155, this.overviewCenter.z + 12);
     this.chase.camera.lookAt(this.overviewCenter.x, 0, this.overviewCenter.z);
     this.chase.camera.updateProjectionMatrix();
   }
 
   private refreshDriveTrack() {
     this.driveTrack = new FastTrack(this.track.controlPoints, this.track.width);
+  }
+
+  /** Next curated grand-prix layout → theme + optional auto-train. */
+  private loadNextCircuit(autoTrain: boolean) {
+    const layout = nextPredestinedLayout();
+    this.editor.resetToDefault(layout.points);
+    this.applyTheme(themeForCircuit(layout.id));
+    this.checkpoints = this.track.getCheckpointProgresses();
+    this.trackDirty = true;
+    this.trainer.setTrackHash(this.track.hashLayout());
+    this.trainer.champion = null;
+    this.trainer.fastLearn = false;
+    this.refreshDriveTrack();
+    this.refreshReadyState();
+    this.fitOverview();
+    this.hud.showBanner(`${layout.name.toUpperCase()} · NEXT CIRCUIT`, 2200);
+    if (autoTrain) this.beginTraining(true);
+    else if (this.mode === "edit") this.setEditCamera();
   }
 
   private hasTrainedChampion(): boolean {
@@ -500,10 +509,10 @@ export class Game {
     }
     this.rivalBrain = (this.trainer.champion ?? brain).clone();
 
-    // F1 pace — player has the higher top speed; braking is the skill gap
+    // Equal top speed — braking and racing line decide the flying lap
     this.player = new Car(
       0xe10600,
-      RACE_DRIVE.playerMaxSpeed,
+      RACE_DRIVE.maxSpeed,
       RACE_DRIVE.rotSpeed,
       RACE_DRIVE.playerAccel,
       true,
@@ -511,8 +520,8 @@ export class Game {
     );
     this.rival = new Car(
       0x00d2be,
-      RACE_DRIVE.rivalMaxSpeed,
-      RACE_DRIVE.rotSpeed * 1.04,
+      RACE_DRIVE.maxSpeed,
+      RACE_DRIVE.rotSpeed,
       RACE_DRIVE.rivalAccel,
       true,
       RACE_DRIVE.rivalBrakeMult,
@@ -649,12 +658,12 @@ export class Game {
   };
 
   private fitOverviewSoft() {
-    // High wide orbit so every simulation car stays in frame
-    const r = 118;
+    // High wide orbit so every simulation car stays in frame on large GPs
+    const r = 168;
     const t = this.anim * 0.06;
     this.chase.camera.position.set(
       this.overviewCenter.x + Math.cos(t) * r * 0.42,
-      72,
+      98,
       this.overviewCenter.z + Math.sin(t) * r * 0.42,
     );
     this.chase.camera.lookAt(this.overviewCenter);

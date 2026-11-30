@@ -71,6 +71,12 @@ export class Hud {
       raceNow.disabled = !ready;
       raceNow.title = ready ? "Race the trained champion" : "Wait for the bar to hit 100%";
     }
+    const cockpitRace = this.root.querySelector("#btn-cockpit-race") as HTMLButtonElement | null;
+    if (cockpitRace) {
+      cockpitRace.classList.toggle("locked", !ready);
+      cockpitRace.disabled = !ready;
+      cockpitRace.title = ready ? "Race the trained champion" : "Train first";
+    }
     if (ready) {
       this.learnLabel.textContent = "100% · Bot fully trained — Race ready";
       this.progressFill.style.width = "100%";
@@ -183,34 +189,16 @@ export class Hud {
         <ol>
           <li><strong>Drag</strong> orange balls to bend corners</li>
           <li><strong style="color:#00d2be">Teal</strong> = start / finish</li>
-          <li>Or <strong>Random Circuit → Train</strong> (<kbd>R</kbd>) — picks a predestined track and starts training</li>
+          <li><strong>Random / Next Circuit</strong> (<kbd>R</kbd>) — cycle GP layouts and train</li>
           <li>Or <strong>Train</strong> (<kbd>T</kbd>) on the circuit you built</li>
         </ol>
         <div class="edit-coach-actions">
           <button type="button" class="action-btn primary" data-action="start-train" id="btn-edit-train">Train on This Track</button>
           <div class="edit-coach-secondary">
             <button type="button" class="action-btn" data-action="random-track" id="btn-edit-random">Random Circuit → Train</button>
+            <button type="button" class="action-btn" data-action="next-circuit" id="btn-edit-next">Next Circuit</button>
             <button type="button" class="action-btn" data-action="reset-track">Reset</button>
           </div>
-        </div>
-      </div>
-
-      <div class="hud" id="stats">
-        <div class="hud-card">
-          <div class="hud-label">Generation</div>
-          <div class="hud-value" id="stat-gen">1</div>
-        </div>
-        <div class="hud-card">
-          <div class="hud-label">Best Score</div>
-          <div class="hud-value accent" id="stat-score">0</div>
-        </div>
-        <div class="hud-card">
-          <div class="hud-label">Cars Alive</div>
-          <div class="hud-value" id="stat-alive">0</div>
-        </div>
-        <div class="hud-card">
-          <div class="hud-label">Time</div>
-          <div class="hud-value amber" id="stat-time">00:00.0</div>
         </div>
       </div>
 
@@ -229,22 +217,51 @@ export class Hud {
         </div>
       </div>
 
-      <div class="touch-pad hidden" id="touch-pad">
-        <button type="button" class="touch-btn" data-touch="left">◀</button>
-        <div class="touch-col">
-          <button type="button" class="touch-btn" data-touch="forward">▲</button>
-          <button type="button" class="touch-btn" data-touch="brake">▼</button>
-        </div>
-        <button type="button" class="touch-btn" data-touch="right">▶</button>
-      </div>
+      <!-- Single F1 cockpit bar — replaces stacked help + hud + pad overlays -->
+      <div class="cockpit" id="cockpit">
+        <div class="cockpit-rail">
+          <div class="cockpit-telemetry" id="stats">
+            <div class="tel-cell">
+              <div class="tel-label">GEN</div>
+              <div class="tel-value" id="stat-gen">1</div>
+            </div>
+            <div class="tel-cell">
+              <div class="tel-label">BEST</div>
+              <div class="tel-value accent" id="stat-score">0</div>
+            </div>
+            <div class="tel-cell">
+              <div class="tel-label">STATUS</div>
+              <div class="tel-value" id="stat-alive">0</div>
+            </div>
+            <div class="tel-cell">
+              <div class="tel-label">TIME</div>
+              <div class="tel-value amber" id="stat-time">00:00.0</div>
+            </div>
+          </div>
 
-      <div class="help" id="help">
-        <h3 id="help-title">How to play</h3>
-        <ul>
-          <li><strong>1 Build</strong> a track</li>
-          <li><strong>2 Train</strong> — watch the whole swarm</li>
-          <li><strong>3 Race</strong> after a car finishes a lap</li>
-        </ul>
+          <div class="cockpit-center">
+            <div class="cockpit-hint" id="help">
+              <div class="cockpit-hint-title" id="help-title">GRID</div>
+              <ul>
+                <li><strong>1 Build</strong> · <strong>2 Train</strong> · <strong>3 Race</strong></li>
+              </ul>
+            </div>
+            <div class="touch-pad hidden" id="touch-pad">
+              <button type="button" class="touch-btn" data-touch="left">◀</button>
+              <div class="touch-col">
+                <button type="button" class="touch-btn" data-touch="forward">▲</button>
+                <button type="button" class="touch-btn brake" data-touch="brake">▼</button>
+              </div>
+              <button type="button" class="touch-btn" data-touch="right">▶</button>
+            </div>
+          </div>
+
+          <div class="cockpit-actions" id="cockpit-actions">
+            <button type="button" class="wheel-btn" data-action="next-circuit" title="Load next GP circuit">NEXT CIRCUIT</button>
+            <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
+            <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">RACE</button>
+          </div>
+        </div>
       </div>
 
       <div class="race-banner" id="banner"></div>
@@ -328,67 +345,67 @@ export class Hud {
     this.progressEl.classList.toggle("hidden", mode !== "train");
     this.touchPad.classList.toggle("hidden", mode !== "race");
     this.root.classList.toggle("mode-edit", mode === "edit");
+    this.root.classList.toggle("mode-race", mode === "race");
+    this.root.classList.toggle("mode-train", mode === "train");
     this.root.querySelector(".train-actions")?.remove();
     this.updateStepHint();
+    this.refreshCockpitActions(mode);
 
     const help = this.helpEl.querySelector("ul")!;
     if (mode === "edit") {
-      this.helpTitle.textContent = "Build";
-      help.innerHTML = `
-        <li>Drag balls to reshape the circuit</li>
-        <li>Walls auto-snap so they never cross the road</li>
-        <li>Next: <strong>Train</strong> to watch every car</li>
-      `;
+      this.helpTitle.textContent = "BUILD";
+      help.innerHTML = `<li>Drag · <strong>Next Circuit</strong> · then Train</li>`;
     } else if (mode === "train") {
-      this.helpTitle.textContent = "All simulations";
-      help.innerHTML = `
-        <li>Camera shows <strong>every</strong> car training at once</li>
-        <li>Ghosts = crashed · bright cars = still learning</li>
-        <li>Finish a lap → <strong>Race</strong> unlocks</li>
-      `;
-      if (!this.root.querySelector(".train-actions")) {
-        const actions = document.createElement("div");
-        actions.className = "train-actions";
-        actions.innerHTML = `
-          <button type="button" class="action-btn primary" data-action="start-race" id="btn-race-now">3 · Race Now</button>
-          <button type="button" class="action-btn" data-action="fast-learn" id="btn-fast-learn">Fast Learn</button>
-          <button type="button" class="action-btn" data-action="retrain-fresh">Restart Swarm</button>
-          <button type="button" class="action-btn" data-action="watch-champ" id="btn-train-watch">Watch Champ</button>
-        `;
-        this.helpEl.appendChild(actions);
-        this.bindButtons();
-        this.setFastLearn(false);
-        const watchBtn = actions.querySelector("#btn-train-watch") as HTMLButtonElement | null;
-        if (watchBtn) {
-          watchBtn.classList.toggle("locked", !this.trainedReady);
-          watchBtn.title = this.trainedReady ? "Chase the champion" : "Needs a finished lap first";
-        }
-        const raceNow = actions.querySelector("#btn-race-now") as HTMLButtonElement | null;
-        if (raceNow) {
-          raceNow.classList.toggle("locked", !this.trainedReady);
-          raceNow.disabled = !this.trainedReady;
-        }
-      }
+      this.helpTitle.textContent = "SWARM";
+      help.innerHTML = `<li>Watch every car · <strong>Next Circuit</strong> to roll again</li>`;
     } else if (mode === "race") {
-      this.helpTitle.textContent = "Race";
-      help.innerHTML = `
-        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — you are red</li>
-        <li>Brake hard into corners · one flying lap</li>
-        <li>Teal = champion · lights: red → yellow → green</li>
-      `;
+      this.helpTitle.textContent = "RACE";
+      help.innerHTML = `<li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · brake into corners · 1 lap</li>`;
     } else if (mode === "watch") {
-      this.helpTitle.textContent = "Champion";
-      help.innerHTML = `
-        <li>One trained brain, chase cam</li>
-        <li>Back to <strong>Train</strong> to see the full swarm again</li>
-      `;
+      this.helpTitle.textContent = "CHAMP";
+      help.innerHTML = `<li>Chase cam on the trained brain</li>`;
     } else {
-      this.helpTitle.textContent = "How to play";
-      help.innerHTML = `
-        <li><strong>1 Build</strong> a track</li>
-        <li><strong>2 Train</strong> — watch the whole swarm</li>
-        <li><strong>3 Race</strong> after a car finishes a lap</li>
+      this.helpTitle.textContent = "GRID";
+      help.innerHTML = `<li><strong>1 Build</strong> · <strong>2 Train</strong> · <strong>3 Race</strong></li>`;
+    }
+  }
+
+  private refreshCockpitActions(mode: GameMode) {
+    const host = this.root.querySelector("#cockpit-actions");
+    if (!host) return;
+    if (mode === "train") {
+      host.innerHTML = `
+        <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
+        <button type="button" class="wheel-btn" data-action="fast-learn" id="btn-fast-learn">FAST LEARN</button>
+        <button type="button" class="wheel-btn" data-action="retrain-fresh">RESTART</button>
+        <button type="button" class="wheel-btn" data-action="watch-champ" id="btn-train-watch">CHAMP</button>
+        <button type="button" class="wheel-btn primary" data-action="start-race" id="btn-race-now">RACE</button>
       `;
+      this.bindButtons();
+      this.setFastLearn(false);
+      this.setTrainedReady(this.trainedReady);
+    } else if (mode === "race") {
+      host.innerHTML = `
+        <button type="button" class="wheel-btn" data-action="retry-race">RESTART LAP</button>
+        <button type="button" class="wheel-btn" data-action="start-train">TRAIN</button>
+        <button type="button" class="wheel-btn" data-action="back-menu">MENU</button>
+      `;
+      this.bindButtons();
+    } else if (mode === "edit") {
+      host.innerHTML = `
+        <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
+        <button type="button" class="wheel-btn" data-action="random-track">RANDOM → TRAIN</button>
+        <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
+      `;
+      this.bindButtons();
+    } else {
+      host.innerHTML = `
+        <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
+        <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
+        <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">RACE</button>
+      `;
+      this.bindButtons();
+      this.setTrainedReady(this.trainedReady);
     }
   }
 

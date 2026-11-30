@@ -47,16 +47,15 @@ export const DRIVE = {
 } as const;
 
 /**
- * Race-only pace — much faster than training so throttle/brake are the skill.
- * Player gets the higher top end; rival stays hot but not free-win.
+ * Race-only pace — equal top speed for player and AI; braking/accel decide the lap.
  */
 export const RACE_DRIVE = {
-  playerMaxSpeed: 48,
-  playerAccel: 34,
+  /** Shared race top speed (player + AI). */
+  maxSpeed: 48,
+  playerAccel: 32,
   playerBrakeMult: 2.85,
-  rivalMaxSpeed: 40,
-  rivalAccel: 28,
-  rivalBrakeMult: 2.2,
+  rivalAccel: 32,
+  rivalBrakeMult: 2.85,
   rotSpeed: 2.15,
   /** Single flying lap. */
   laps: 1,

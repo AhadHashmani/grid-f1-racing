@@ -160,27 +160,37 @@ export class Track {
     roadGeo.computeVertexNormals();
 
     const theme = this.theme;
-    const roadMat = new THREE.MeshLambertMaterial({
-      color: theme.road,
-      emissive: new THREE.Color(theme.emissive),
-      emissiveIntensity: 0.08,
+    const asphaltMap = this.makeAsphaltTexture(theme.road);
+    asphaltMap.repeat.set(1, 1);
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: asphaltMap,
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.04,
     });
     this.roadMesh = new THREE.Mesh(roadGeo, roadMat);
     this.meshGroup.add(this.roadMesh);
 
     const dummy = new THREE.Object3D();
 
-    // Neon center dashes
-    const dashCount = Math.ceil(this.samples.length / 4);
+    // Center dashed line — slightly above asphalt (no z-fight)
+    const dashCount = Math.ceil(this.samples.length / 5);
     const dashes = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.22, 0.05, 1.55),
-      new THREE.MeshBasicMaterial({ color: theme.dash }),
+      new THREE.BoxGeometry(0.16, 0.03, 1.8),
+      new THREE.MeshStandardMaterial({
+        color: 0xe8ecf2,
+        roughness: 0.55,
+        metalness: 0.05,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
       dashCount,
     );
     let di = 0;
-    for (let i = 0; i < this.samples.length; i += 4) {
+    for (let i = 0; i < this.samples.length; i += 5) {
       const s = this.samples[i];
-      dummy.position.copy(s.position).setY(0.04);
+      dummy.position.copy(s.position).setY(0.045);
       dummy.lookAt(s.position.clone().add(s.tangent));
       dummy.updateMatrix();
       dashes.setMatrixAt(di++, dummy.matrix);
@@ -188,25 +198,17 @@ export class Track {
     dashes.instanceMatrix.needsUpdate = true;
     this.meshGroup.add(dashes);
 
-    // Abstract dual-tone kerbs
+    // Solid kerb blocks inset from wall face (avoids flashing against barriers)
     const kerbStep = 1;
     const kerbPerSide = Math.ceil(this.samples.length / kerbStep);
     const kerbRed = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.7, 0.18, 1.15),
-      new THREE.MeshLambertMaterial({
-        color: theme.kerbA,
-        emissive: new THREE.Color(theme.kerbA),
-        emissiveIntensity: 0.35,
-      }),
+      new THREE.BoxGeometry(0.55, 0.14, 1.05),
+      new THREE.MeshStandardMaterial({ color: theme.kerbA, roughness: 0.55, metalness: 0.08 }),
       kerbPerSide * 2,
     );
     const kerbWhite = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.7, 0.18, 1.15),
-      new THREE.MeshLambertMaterial({
-        color: theme.kerbB,
-        emissive: new THREE.Color(theme.kerbB),
-        emissiveIntensity: 0.28,
-      }),
+      new THREE.BoxGeometry(0.55, 0.14, 1.05),
+      new THREE.MeshStandardMaterial({ color: theme.kerbB, roughness: 0.55, metalness: 0.08 }),
       kerbPerSide * 2,
     );
     let ri = 0;
@@ -214,8 +216,8 @@ export class Track {
     for (let side = -1; side <= 1; side += 2) {
       for (let i = 0; i < this.samples.length; i += kerbStep) {
         const s = this.samples[i];
-        const edge = s.position.clone().addScaledVector(s.normal, side * (half - 0.05));
-        dummy.position.copy(edge).setY(0.08);
+        const edge = s.position.clone().addScaledVector(s.normal, side * (half - 0.55));
+        dummy.position.copy(edge).setY(0.09);
         dummy.lookAt(edge.clone().add(s.tangent));
         dummy.updateMatrix();
         if (Math.floor(i / kerbStep) % 2 === 0) kerbRed.setMatrixAt(ri++, dummy.matrix);
@@ -228,27 +230,25 @@ export class Track {
     kerbWhite.instanceMatrix.needsUpdate = true;
     this.meshGroup.add(kerbRed, kerbWhite);
 
-    // Runoff gravel outside the walls — makes the “out of bounds” zone obvious
+    // Runoff gravel outside the walls
     this.meshGroup.add(this.buildRunoffRibbon(1, half));
     this.meshGroup.add(this.buildRunoffRibbon(-1, half));
 
-    // Continuous walls only (no long boxes) — boxes poked through asphalt on tight bends
+    // Solid continuous barriers only (no overlapping neon face stripe = no flicker)
     this.meshGroup.add(this.buildWallBody(1, half));
     this.meshGroup.add(this.buildWallBody(-1, half));
     this.meshGroup.add(this.buildWallTopDeck(1, half));
     this.meshGroup.add(this.buildWallTopDeck(-1, half));
-    this.meshGroup.add(this.buildWallFaceStripe(1, half));
-    this.meshGroup.add(this.buildWallFaceStripe(-1, half));
 
     // Abstract neon pylons outside the wall
     const postStep = 3;
     const postCount = Math.ceil(this.samples.length / postStep) * 2;
-    const posts = new THREE.InstancedMesh(
+      const posts = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.22, 2.4, 0.22),
-      new THREE.MeshLambertMaterial({
+      new THREE.MeshStandardMaterial({
         color: theme.prop,
-        emissive: new THREE.Color(theme.emissive),
-        emissiveIntensity: 0.55,
+        roughness: 0.45,
+        metalness: 0.35,
       }),
       postCount,
     );
@@ -368,10 +368,44 @@ export class Track {
     );
   }
 
+  /** Procedural asphalt map — grit + subtle wear so the ribbon reads as real tarmac. */
+  private makeAsphaltTexture(baseColor: number): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d")!;
+    const r = (baseColor >> 16) & 255;
+    const g = (baseColor >> 8) & 255;
+    const b = baseColor & 255;
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 4200; i++) {
+      const n = (Math.random() * 28) | 0;
+      const shade = (Math.random() > 0.5 ? 1 : -1) * n;
+      ctx.fillStyle = `rgba(${Math.max(0, Math.min(255, r + shade))},${Math.max(0, Math.min(255, g + shade))},${Math.max(0, Math.min(255, b + shade))},0.55)`;
+      ctx.fillRect((Math.random() * size) | 0, (Math.random() * size) | 0, 1 + ((Math.random() * 2) | 0), 1);
+    }
+    // Soft longitudinal wear streaks
+    for (let x = 0; x < size; x += 18) {
+      ctx.fillStyle = "rgba(255,255,255,0.03)";
+      ctx.fillRect(x, 0, 2, size);
+      ctx.fillStyle = "rgba(0,0,0,0.05)";
+      ctx.fillRect(x + 8, 0, 1, size);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   /** Solid vertical wall slab flush with the asphalt edge (matches wallFace). */
   private buildWallBody(side: number, half: number): THREE.Mesh {
     const n = this.samples.length;
-    const inner = half;
+    // Inset outer edge only — single solid slab, no coplanar neon face
+    const inner = half + 0.02;
     const outer = half + DRIVE.wallDepth;
     const positions: number[] = [];
     const indices: number[] = [];
@@ -381,7 +415,7 @@ export class Track {
       const iz = s.position.z + s.normal.z * side * inner;
       const ox = s.position.x + s.normal.x * side * outer;
       const oz = s.position.z + s.normal.z * side * outer;
-      positions.push(ix, 0.02, iz, ix, 1.4, iz, ox, 0.02, oz, ox, 1.4, oz);
+      positions.push(ix, 0.02, iz, ix, 1.35, iz, ox, 0.02, oz, ox, 1.35, oz);
     }
     for (let i = 0; i < n; i++) {
       const a = i * 4;
@@ -398,23 +432,24 @@ export class Track {
     geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     geo.setIndex(indices);
     geo.computeVertexNormals();
-    return new THREE.Mesh(
-      geo,
-      new THREE.MeshLambertMaterial({
-        color: this.theme.wall,
-        emissive: new THREE.Color(this.theme.emissive),
-        emissiveIntensity: 0.12,
-        side: THREE.DoubleSide,
-      }),
-    );
+    const mat = new THREE.MeshStandardMaterial({
+      color: this.theme.wall,
+      roughness: 0.62,
+      metalness: 0.18,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+    return new THREE.Mesh(geo, mat);
   }
 
-  /** Wide horizontal top of the barrier. */
+  /** Wide horizontal top of the barrier — solid, non-emissive. */
   private buildWallTopDeck(side: number, half: number): THREE.Mesh {
     const n = this.samples.length;
-    const y = 1.42;
-    const inner = half;
-    const outer = half + DRIVE.wallDepth + 0.05;
+    const y = 1.36;
+    const inner = half + 0.02;
+    const outer = half + DRIVE.wallDepth + 0.02;
     const positions: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -437,42 +472,10 @@ export class Track {
     geo.computeVertexNormals();
     return new THREE.Mesh(
       geo,
-      new THREE.MeshLambertMaterial({
+      new THREE.MeshStandardMaterial({
         color: this.theme.wallTop,
-        emissive: new THREE.Color(this.theme.accent),
-        emissiveIntensity: 0.22,
-        side: THREE.DoubleSide,
-      }),
-    );
-  }
-
-  /** Neon inner face stripe at asphalt edge. */
-  private buildWallFaceStripe(side: number, half: number): THREE.Mesh {
-    const n = this.samples.length;
-    const positions: number[] = [];
-    const indices: number[] = [];
-    for (let i = 0; i < n; i++) {
-      const s = this.samples[i];
-      const x = s.position.x + s.normal.x * side * half;
-      const z = s.position.z + s.normal.z * side * half;
-      positions.push(x, 0.05, z, x, 1.5, z);
-    }
-    for (let i = 0; i < n; i++) {
-      const a = i * 2;
-      const b = ((i + 1) % n) * 2;
-      if (side > 0) indices.push(a, b, a + 1, a + 1, b, b + 1);
-      else indices.push(a, a + 1, b, a + 1, b + 1, b);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return new THREE.Mesh(
-      geo,
-      new THREE.MeshLambertMaterial({
-        color: this.theme.wallFace,
-        emissive: new THREE.Color(this.theme.wallFace),
-        emissiveIntensity: 0.65,
+        roughness: 0.48,
+        metalness: 0.22,
         side: THREE.DoubleSide,
       }),
     );
