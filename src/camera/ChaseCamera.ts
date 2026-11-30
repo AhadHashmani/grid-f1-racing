@@ -3,8 +3,8 @@ import type { Car } from "../car/Car";
 
 export class ChaseCamera {
   camera: THREE.PerspectiveCamera;
-  private idealOffset = new THREE.Vector3(0, 4.8, -10.5);
-  private idealLook = new THREE.Vector3(0, 1.2, 8);
+  private idealOffset = new THREE.Vector3(0, 5.4, -11.2);
+  private idealLook = new THREE.Vector3(0, 1.35, 9);
   private currentPos = new THREE.Vector3();
   private currentLook = new THREE.Vector3();
   private initialized = false;

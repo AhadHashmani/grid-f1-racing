@@ -15,9 +15,9 @@ export class SensorRays {
         new THREE.Vector3(0, 0, 1),
       ]);
       const mat = new THREE.LineBasicMaterial({
-        color: i === Math.floor(rayCount / 2) ? 0xff8700 : 0x00d2be,
+        color: i === Math.floor(rayCount / 2) ? 0xfff066 : 0x66ffe0,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.95,
         depthWrite: false,
         linewidth: 2,
       });

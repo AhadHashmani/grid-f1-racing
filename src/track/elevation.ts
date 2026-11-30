@@ -46,7 +46,7 @@ export function gradeAt(
 
 export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
   monza: {
-    amplitude: 4.5,
+    amplitude: 8,
     keys: [
       { at: 0, h: 0.15 },
       { at: 0.2, h: 0.35 },
@@ -56,7 +56,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   spa: {
-    amplitude: 14,
+    amplitude: 22,
     keys: [
       { at: 0, h: 0.2 },
       { at: 0.12, h: 0.85 },
@@ -68,7 +68,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   suzuka: {
-    amplitude: 8,
+    amplitude: 14,
     keys: [
       { at: 0, h: 0.3 },
       { at: 0.18, h: 0.55 },
@@ -79,7 +79,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   silverstone: {
-    amplitude: 5.5,
+    amplitude: 10,
     keys: [
       { at: 0, h: 0.25 },
       { at: 0.25, h: 0.45 },
@@ -89,7 +89,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   montreal: {
-    amplitude: 3.5,
+    amplitude: 7,
     keys: [
       { at: 0, h: 0.1 },
       { at: 0.35, h: 0.4 },
@@ -98,7 +98,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   singapore: {
-    amplitude: 4,
+    amplitude: 8,
     keys: [
       { at: 0, h: 0.2 },
       { at: 0.3, h: 0.5 },
@@ -107,7 +107,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   austin: {
-    amplitude: 10,
+    amplitude: 16,
     keys: [
       { at: 0, h: 0.15 },
       { at: 0.2, h: 0.95 },
@@ -117,7 +117,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   interlagos: {
-    amplitude: 11,
+    amplitude: 18,
     keys: [
       { at: 0, h: 0.9 },
       { at: 0.15, h: 0.55 },
@@ -128,7 +128,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
     ],
   },
   baku: {
-    amplitude: 6,
+    amplitude: 11,
     keys: [
       { at: 0, h: 0.2 },
       { at: 0.3, h: 0.7 },
@@ -139,7 +139,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
   },
   /** Corkscrew hill circuit */
   corkscrew: {
-    amplitude: 16,
+    amplitude: 26,
     keys: [
       { at: 0, h: 0.1 },
       { at: 0.15, h: 0.4 },
@@ -153,7 +153,7 @@ export const ELEVATION_BY_CIRCUIT: Record<string, ElevationProfile> = {
   },
   /** Figure-8 style ribbon with crest at the cross */
   infinity: {
-    amplitude: 9,
+    amplitude: 14,
     keys: [
       { at: 0, h: 0.3 },
       { at: 0.2, h: 0.55 },
@@ -172,7 +172,7 @@ export function elevationForCircuit(id: string): ElevationProfile | null {
 
 /** Procedural rolling hills from a seed (for random / edited tracks). */
 export function proceduralElevation(seed: number): ElevationProfile {
-  const amp = 6 + (seed % 7);
+  const amp = 10 + (seed % 10);
   const keys: { at: number; h: number }[] = [];
   const n = 6 + (seed % 4);
   for (let i = 0; i < n; i++) {

@@ -345,10 +345,11 @@ canvas {
 
 .learn-meter {
   position: absolute;
-  left: 50%;
-  bottom: 7.2rem;
-  transform: translateX(-50%);
-  width: min(460px, calc(100vw - 2rem));
+  left: 0.75rem;
+  top: 7.2rem;
+  bottom: auto;
+  transform: none;
+  width: min(280px, calc(100vw - 2rem));
   background: var(--panel);
   border: 1px solid var(--panel-border);
   backdrop-filter: blur(10px);
@@ -679,31 +680,36 @@ canvas {
   background: transparent;
 }
 
-/* F1 steering-wheel gauge cluster — sits alone at the bottom */
+/* Compact F1 cluster — left edge so chase cam / car stay clear */
 .gauge-cluster {
   position: absolute;
-  left: 50%;
-  bottom: 0.65rem;
-  transform: translateX(-50%);
+  left: 0.7rem;
+  bottom: 0.7rem;
+  right: auto;
+  transform: none;
   z-index: 9;
-  width: min(380px, calc(100vw - 1.5rem));
+  width: min(210px, 42vw);
   pointer-events: none;
-  padding: 0.45rem 0.65rem 0.55rem;
+  padding: 0.35rem 0.45rem 0.4rem;
   background:
-    linear-gradient(180deg, rgba(18, 20, 28, 0.96), rgba(6, 8, 12, 0.98));
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 18px 18px 10px 10px;
+    linear-gradient(180deg, rgba(12, 14, 20, 0.82), rgba(6, 8, 12, 0.88));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
   box-shadow:
-    0 18px 40px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -3px 0 rgba(225, 6, 0, 0.45);
+    0 10px 28px rgba(0, 0, 0, 0.4),
+    inset 0 -2px 0 rgba(225, 6, 0, 0.4);
+  backdrop-filter: blur(8px);
 }
 
 .mode-race .touch-pad {
   position: absolute;
-  right: 0.75rem;
-  bottom: 7.2rem;
+  right: 0.7rem;
+  bottom: 0.7rem;
   z-index: 10;
+}
+
+.mode-race .cockpit {
+  display: none;
 }
 
 .gauge-cluster.hidden {
@@ -728,8 +734,8 @@ canvas {
 
 .gauge-row {
   display: grid;
-  grid-template-columns: 64px 1fr 64px;
-  gap: 0.55rem;
+  grid-template-columns: 36px 1fr 40px;
+  gap: 0.3rem;
   align-items: center;
 }
 
@@ -751,9 +757,9 @@ canvas {
 }
 
 .pedal-track {
-  width: 14px;
-  height: 64px;
-  border-radius: 4px;
+  width: 10px;
+  height: 42px;
+  border-radius: 3px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
@@ -797,8 +803,8 @@ canvas {
 
 .speedo-dial {
   position: relative;
-  width: 132px;
-  height: 132px;
+  width: 88px;
+  height: 88px;
   margin: 0 auto;
 }
 
@@ -845,7 +851,7 @@ canvas {
 }
 
 .speedo-readout .num {
-  font-size: 1.55rem;
+  font-size: 1.05rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   line-height: 1;
@@ -859,11 +865,12 @@ canvas {
 
 .gear-value {
   font-family: var(--font-display);
-  font-size: 1.8rem;
+  font-size: 1.25rem;
   font-weight: 800;
   color: var(--accent);
   line-height: 1;
 }
+
 
 .ers-pips {
   display: flex;

@@ -182,20 +182,28 @@ export class Car {
     // Hill load — uphill eats drive, downhill adds a little
     const gradeLoad = THREE.MathUtils.clamp(1 - this.pitch * 1.8, 0.55, 1.25);
 
-    if (controls.forward) {
+    if (controls.forward && !controls.backward) {
       this.speed = Math.min(
         this.maxSpeed,
         this.speed + this.acceleration * driveScale * gradeLoad * dt,
       );
-    } else if (controls.backward) {
+    }
+
+    if (controls.backward) {
+      // Race brakes: bite scales with speed, soft ABS taper near lock
+      const brakeBite = this.brakeMult * (0.7 + speedNorm * 0.9);
+      const absTaper = speedNorm > 0.92 ? 0.72 : speedNorm > 0.75 ? 0.88 : 1;
+      // Trail-brake: allow steer while braking (grip shared)
+      const trailCut = 1 - Math.abs(this.steerInput) * 0.22;
       this.speed = Math.max(
         0,
-        this.speed - this.acceleration * Math.max(1.35, this.brakeMult) * dt,
+        this.speed - this.acceleration * brakeBite * absTaper * trailCut * dt,
       );
-    } else {
-      const drag = this.acceleration * 0.28 * dt;
-      if (this.speed > 0) this.speed = Math.max(0, this.speed - drag);
-      else if (this.speed < 0) this.speed = Math.min(0, this.speed + drag);
+    } else if (!controls.forward) {
+      // Engine braking / aero drag when off throttle
+      const engineBrake = this.acceleration * (0.18 + speedNorm * 0.22) * dt;
+      if (this.speed > 0) this.speed = Math.max(0, this.speed - engineBrake);
+      else if (this.speed < 0) this.speed = Math.min(0, this.speed + engineBrake);
     }
 
     // High-speed cornering scrub — soft TC feel without killing the car
@@ -204,8 +212,9 @@ export class Car {
     }
 
     const steerFactor = THREE.MathUtils.clamp(speedNorm, 0.22, 1);
-    // Progressive understeer at high speed
-    const grip = 1 - speedNorm * 0.38;
+    // Progressive understeer; trail-braking keeps more front bite
+    const brakeGrip = this.brakeInput > 0 ? 0.12 : 0;
+    const grip = 1 - speedNorm * 0.38 + brakeGrip;
     if (controls.left && !controls.right) this.yaw += this.rotSpeed * steerFactor * grip * dt;
     if (controls.right && !controls.left) this.yaw -= this.rotSpeed * steerFactor * grip * dt;
 

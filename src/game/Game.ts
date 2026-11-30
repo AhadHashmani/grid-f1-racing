@@ -5,6 +5,7 @@ import { Trainer } from "../ai/Trainer";
 import { ChaseCamera } from "../camera/ChaseCamera";
 import { Car } from "../car/Car";
 import { CrashSparks } from "../fx/CrashSparks";
+import { TrainAura } from "../fx/TrainAura";
 import { Input } from "../input/Input";
 import type { FastBrain } from "../sim/FastBrain";
 import { FastTrack } from "../sim/FastTrack";
@@ -59,6 +60,8 @@ export class Game {
   private sunLight: THREE.DirectionalLight | null = null;
   private arenaProps = new THREE.Group();
   private sparks = new CrashSparks();
+  private trainAura = new TrainAura(80);
+  private fillLight: THREE.DirectionalLight | null = null;
   private impactHudCooldown = 0;
 
   constructor(container: HTMLElement) {
@@ -85,6 +88,7 @@ export class Game {
     this.scene.add(this.carGroup);
     this.scene.add(this.sensorGroup);
     this.scene.add(this.sparks.group);
+    this.scene.add(this.trainAura.group);
     this.sensorGroup.add(this.sensorRays.group);
     // Default Monza elevation
     this.track.setElevation(elevationForCircuit("monza"));
@@ -190,39 +194,52 @@ export class Game {
 
   private buildWorld() {
     this.scene.add(this.worldRoot);
-    this.hemiLight = new THREE.HemisphereLight(0x9eb7ff, 0x1a1510, 1.2);
+    this.hemiLight = new THREE.HemisphereLight(0xd8e8ff, 0x3a4a28, 0.95);
     this.worldRoot.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff2dd, 1.2);
-    this.sunLight.position.set(50, 90, 30);
+    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 1.65);
+    this.sunLight.position.set(60, 110, 40);
     this.worldRoot.add(this.sunLight);
 
+    this.fillLight = new THREE.DirectionalLight(0xb8d4ff, 0.45);
+    this.fillLight.position.set(-40, 40, -50);
+    this.worldRoot.add(this.fillLight);
+
+    const amb = new THREE.AmbientLight(0xffffff, 0.22);
+    this.worldRoot.add(amb);
+
     this.groundMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(260, 64),
-      new THREE.MeshStandardMaterial({ color: 0x152012, roughness: 0.95, metalness: 0.02 }),
+      new THREE.CircleGeometry(280, 72),
+      new THREE.MeshStandardMaterial({ color: 0x2f4a22, roughness: 0.92, metalness: 0.02 }),
     );
     this.groundMesh.rotation.x = -Math.PI / 2;
-    this.groundMesh.position.y = -0.02;
+    this.groundMesh.position.y = -0.04;
     this.worldRoot.add(this.groundMesh);
     this.worldRoot.add(this.arenaProps);
 
+    this.renderer.toneMappingExposure = 1.12;
     this.applyTheme(DEFAULT_THEME);
   }
 
-  /** Abstract arena lighting + sky for the active circuit theme. */
+  /** Daylight GP lighting + grass for the active circuit theme. */
   private applyTheme(theme: TrackTheme) {
     this.scene.background = new THREE.Color(theme.sky);
-    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear * 1.35, theme.fogFar * 1.55);
+    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear * 1.15, theme.fogFar * 1.35);
     if (this.hemiLight) {
       this.hemiLight.color.setHex(theme.hemiSky);
       this.hemiLight.groundColor.setHex(theme.hemiGround);
+      this.hemiLight.intensity = 0.95;
     }
-    if (this.sunLight) this.sunLight.color.setHex(theme.sun);
+    if (this.sunLight) {
+      this.sunLight.color.setHex(theme.sun);
+      this.sunLight.intensity = 1.65;
+    }
+    if (this.fillLight) this.fillLight.intensity = 0.4;
     if (this.groundMesh) {
       const mat = this.groundMesh.material as THREE.MeshStandardMaterial;
       mat.color.setHex(theme.ground);
       mat.emissive = new THREE.Color(theme.emissive);
-      mat.emissiveIntensity = 0.04;
+      mat.emissiveIntensity = 0.02;
       mat.needsUpdate = true;
     }
     this.track.setTheme(theme);
@@ -243,40 +260,47 @@ export class Game {
       });
     }
 
-    const mat = new THREE.MeshLambertMaterial({
+    const standMat = new THREE.MeshStandardMaterial({
       color: theme.prop,
-      emissive: new THREE.Color(theme.emissive),
-      emissiveIntensity: 0.55,
-      transparent: true,
-      opacity: 0.9,
+      roughness: 0.7,
+      metalness: 0.15,
     });
-    const accent = new THREE.MeshLambertMaterial({
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1e24,
+      roughness: 0.55,
+      metalness: 0.25,
+    });
+    const accent = new THREE.MeshStandardMaterial({
       color: theme.accent,
+      roughness: 0.45,
+      metalness: 0.2,
       emissive: new THREE.Color(theme.accent),
-      emissiveIntensity: 0.8,
+      emissiveIntensity: 0.15,
     });
 
-    // Outer monolith ring
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2;
-      const h = 14 + (i % 3) * 5;
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.6, h, 1.6), mat);
-      tower.position.set(Math.cos(ang) * 98, h * 0.5, Math.sin(ang) * 98);
-      tower.rotation.y = ang;
-      this.arenaProps.add(tower);
-
-      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), accent);
-      orb.position.set(Math.cos(ang) * 98, h + 2.2, Math.sin(ang) * 98);
-      this.arenaProps.add(orb);
+    // Grandstand blocks around the circuit
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.2;
+      const r = 105;
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(28, 8, 6), standMat);
+      stand.position.set(Math.cos(ang) * r, 3.5, Math.sin(ang) * r);
+      stand.lookAt(0, 3.5, 0);
+      this.arenaProps.add(stand);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(30, 0.4, 8), roofMat);
+      roof.position.set(Math.cos(ang) * (r - 1), 8.2, Math.sin(ang) * (r - 1));
+      roof.lookAt(0, 8.2, 0);
+      this.arenaProps.add(roof);
     }
 
-    // Floating geometric discs
-    for (let i = 0; i < 5; i++) {
-      const ang = (i / 5) * Math.PI * 2 + 0.4;
-      const disc = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.18, 6, 32), accent);
-      disc.position.set(Math.cos(ang) * 72, 10 + i * 1.4, Math.sin(ang) * 72);
-      disc.rotation.set(Math.PI / 2.4, ang, 0.2);
-      this.arenaProps.add(disc);
+    // Marshall posts / gantry hints
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.2, 0.35), standMat);
+      post.position.set(Math.cos(ang) * 88, 2.1, Math.sin(ang) * 88);
+      this.arenaProps.add(post);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.5), accent);
+      lamp.position.set(Math.cos(ang) * 88, 4.4, Math.sin(ang) * 88);
+      this.arenaProps.add(lamp);
     }
   }
 
@@ -560,6 +584,8 @@ export class Game {
   }
 
   private clearCars() {
+    this.trainAura.clear();
+    this.trainAura.setVisible(false);
     while (this.carGroup.children.length) this.carGroup.remove(this.carGroup.children[0]);
     this.visualCars = [];
     this.player = null;
@@ -583,6 +609,7 @@ export class Game {
     if (!agents) return;
     const leader = this.trainer.fast?.leaderIndex ?? 0;
     this.leaderPulse = (this.leaderPulse + 0.08) % (Math.PI * 2);
+    this.trainAura.setVisible(true);
 
     // Rebuild visuals if population size changed after a generation
     if (this.visualCars.length !== agents.length) {
@@ -590,20 +617,28 @@ export class Game {
       return;
     }
 
-    // Agents are already wall-clamped in the sim — don't re-project every car every frame
+    let bestScore = 0.001;
+    for (const a of agents) if (a) bestScore = Math.max(bestScore, a.score);
+
     for (let i = 0; i < this.visualCars.length; i++) {
       const a = agents[i];
       const car = this.visualCars[i];
       if (!a) continue;
-      car.position.set(a.x, 0.28, a.z);
+      const progress = a.progress ?? 0;
+      const gy = this.track.heightAtProgress(progress);
+      car.groundY = gy;
+      car.pitch = this.track.pitchAtProgress(progress);
+      car.position.set(a.x, gy, a.z);
       car.yaw = a.yaw;
       car.speed = a.speed;
       car.alive = a.alive;
       car.setGhost(!a.alive);
       car.mesh.visible = true;
       const isLeader = i === leader && a.alive;
-      car.mesh.scale.setScalar(isLeader ? 1.1 + Math.sin(this.leaderPulse) * 0.03 : 1);
+      car.mesh.scale.setScalar(isLeader ? 1.14 + Math.sin(this.leaderPulse) * 0.04 : 1);
       car.syncMeshFast();
+      const fitness = Math.min(1, a.score / bestScore);
+      this.trainAura.updateCar(i, a.x, gy, a.z, a.alive, isLeader, fitness);
     }
 
     // Sensor rays every other frame — big CPU win, still readable
@@ -618,7 +653,8 @@ export class Game {
         this.senseBuf,
         this.trainer.fast?.track ?? this.driveTrack,
       );
-      this.sensorRays.update(lead.x, 0.35, lead.z, lead.yaw, this.senseBuf);
+      const ly = this.track.heightAtProgress(lead.progress ?? 0);
+      this.sensorRays.update(lead.x, ly + 0.35, lead.z, lead.yaw, this.senseBuf);
       this.sensorRays.setVisible(true);
     } else if (!lead?.alive) {
       this.sensorRays.setVisible(false);
@@ -665,13 +701,6 @@ export class Game {
       this.updateWatch(dt);
     } else if (this.mode === "race") {
       this.updateRace(dt);
-    }
-
-    // Soft motion on abstract arena props
-    for (let i = 0; i < this.arenaProps.children.length; i++) {
-      const obj = this.arenaProps.children[i];
-      if (i % 3 === 0) obj.rotation.y += dt * 0.35;
-      else if (i % 3 === 1) obj.rotation.z += dt * 0.22;
     }
 
     this.updateHud();

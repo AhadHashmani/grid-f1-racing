@@ -299,9 +299,6 @@ export class Track {
     posts.instanceMatrix.needsUpdate = true;
     this.meshGroup.add(posts);
 
-    // Floating abstract rings / shards for atmosphere (off-track only)
-    this.meshGroup.add(this.buildAbstractProps(half, theme));
-
     // Finish / start stripe
     const start = this.samples[0];
     const finishGeo = new THREE.PlaneGeometry(this.width * 0.92, 2.2);
@@ -417,12 +414,21 @@ export class Track {
       ctx.fillStyle = `rgba(${Math.max(0, Math.min(255, r + shade))},${Math.max(0, Math.min(255, g + shade))},${Math.max(0, Math.min(255, b + shade))},0.55)`;
       ctx.fillRect((Math.random() * size) | 0, (Math.random() * size) | 0, 1 + ((Math.random() * 2) | 0), 1);
     }
-    // Soft longitudinal wear streaks
+    // Soft longitudinal wear streaks + rubber marks
     for (let x = 0; x < size; x += 18) {
       ctx.fillStyle = "rgba(255,255,255,0.03)";
       ctx.fillRect(x, 0, 2, size);
       ctx.fillStyle = "rgba(0,0,0,0.05)";
       ctx.fillRect(x + 8, 0, 1, size);
+    }
+    for (let i = 0; i < 40; i++) {
+      ctx.strokeStyle = `rgba(20,20,24,${0.08 + Math.random() * 0.12})`;
+      ctx.lineWidth = 1 + Math.random() * 2;
+      const x = Math.random() * size;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + (Math.random() - 0.5) * 8, size);
+      ctx.stroke();
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
@@ -512,41 +518,6 @@ export class Track {
         side: THREE.DoubleSide,
       }),
     );
-  }
-
-  /** Floating rings + shards around the circuit — abstract arena vibe. */
-  private buildAbstractProps(half: number, theme: TrackTheme): THREE.Group {
-    const group = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({
-      color: theme.prop,
-      emissive: new THREE.Color(theme.emissive),
-      emissiveIntensity: 0.7,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const ringGeo = new THREE.TorusGeometry(3.2, 0.12, 6, 28);
-    const shardGeo = new THREE.ConeGeometry(0.55, 4.2, 4);
-    const n = this.samples.length;
-    const step = Math.max(8, Math.floor(n / 10));
-    for (let i = 0; i < n; i += step) {
-      const s = this.samples[i];
-      const side = i % (step * 2) === 0 ? 1 : -1;
-      const base = s.position.clone().addScaledVector(s.normal, side * (half + 8 + (i % 5)));
-      if (this.project(base).onTrack) continue;
-
-      if ((i / step) % 2 === 0) {
-        const ring = new THREE.Mesh(ringGeo, mat);
-        ring.position.copy(base).setY(4.5 + (i % 3));
-        ring.rotation.set(Math.PI / 2, s.tangent.x * 0.3, (i * 0.2) % Math.PI);
-        group.add(ring);
-      } else {
-        const shard = new THREE.Mesh(shardGeo, mat);
-        shard.position.copy(base).setY(2.4);
-        shard.rotation.set(0.15, (i * 0.37) % Math.PI, 0.1);
-        group.add(shard);
-      }
-    }
-    return group;
   }
 
   /**
