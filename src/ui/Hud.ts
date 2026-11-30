@@ -23,7 +23,6 @@ export class Hud {
   private watchBtn!: HTMLButtonElement;
   private startLights!: HTMLElement;
   private gaugeCluster!: HTMLElement;
-  private speedNeedle!: HTMLElement;
   private rpmFill!: HTMLElement;
   private gearEl!: HTMLElement;
   private thrBar!: HTMLElement;
@@ -176,58 +175,56 @@ export class Hud {
     this.root.innerHTML = `
       <div class="top-bar">
         <div class="brand">
-          <div class="brand-mark">GR<span>ID</span></div>
-          <div class="brand-sub">F1 Neuro Racing</div>
+          <div class="brand-mark">GRID</div>
           <div class="cockpit-telemetry top-telemetry" id="stats">
             <div class="tel-cell">
-              <div class="tel-label">GEN</div>
+              <div class="tel-label">Gen</div>
               <div class="tel-value" id="stat-gen">1</div>
             </div>
             <div class="tel-cell">
-              <div class="tel-label">BEST</div>
+              <div class="tel-label">Best</div>
               <div class="tel-value accent" id="stat-score">0</div>
             </div>
             <div class="tel-cell">
-              <div class="tel-label">STATUS</div>
+              <div class="tel-label">Lap</div>
               <div class="tel-value" id="stat-alive">0</div>
             </div>
             <div class="tel-cell">
-              <div class="tel-label">TIME</div>
+              <div class="tel-label">Time</div>
               <div class="tel-value amber" id="stat-time">00:00.0</div>
             </div>
           </div>
         </div>
         <div class="top-controls">
           <div class="flow-steps" id="flow-steps">
-            <span class="step">1 Build</span><span class="step go">2 Train</span><span class="step">3 Race</span>
+            <span class="step">Build</span><span class="step go">Train</span><span class="step">Race</span>
           </div>
           <div class="mode-bar" id="mode-bar">
-            <button type="button" data-mode="edit">1 · Build</button>
-            <button type="button" data-mode="train">2 · Watch Sims</button>
-            <button type="button" data-mode="watch" class="locked" id="btn-watch">Watch Champ</button>
-            <button type="button" data-mode="race" class="locked" id="btn-race">3 · Race</button>
+            <button type="button" data-mode="edit">Build</button>
+            <button type="button" data-mode="train">Train</button>
+            <button type="button" data-mode="watch" class="locked" id="btn-watch">Champ</button>
+            <button type="button" data-mode="race" class="locked" id="btn-race">Race</button>
           </div>
           <div class="cockpit-actions top-actions" id="cockpit-actions">
-            <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
-            <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
-            <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">RACE</button>
+            <button type="button" class="wheel-btn" data-action="next-circuit">Next track</button>
+            <button type="button" class="wheel-btn primary" data-action="start-train">Train</button>
+            <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">Race</button>
           </div>
         </div>
       </div>
 
       <div class="edit-coach hidden" id="edit-coach">
-        <div class="edit-coach-title">Build your track</div>
+        <div class="edit-coach-title">Shape the circuit</div>
         <ol>
-          <li><strong>Drag</strong> orange balls to bend corners</li>
-          <li><strong style="color:#00d2be">Teal</strong> = start / finish</li>
-          <li><strong>Random / Next Circuit</strong> (<kbd>R</kbd>) — cycle GP layouts and train</li>
-          <li>Or <strong>Train</strong> (<kbd>T</kbd>) on the circuit you built</li>
+          <li><strong>Drag</strong> the control points</li>
+          <li><strong>Green</strong> marker is start / finish</li>
+          <li><kbd>R</kbd> cycles GP layouts</li>
         </ol>
         <div class="edit-coach-actions">
-          <button type="button" class="action-btn primary" data-action="start-train" id="btn-edit-train">Train on This Track</button>
+          <button type="button" class="action-btn primary" data-action="start-train" id="btn-edit-train">Train on this track</button>
           <div class="edit-coach-secondary">
-            <button type="button" class="action-btn" data-action="random-track" id="btn-edit-random">Random Circuit → Train</button>
-            <button type="button" class="action-btn" data-action="next-circuit" id="btn-edit-next">Next Circuit</button>
+            <button type="button" class="action-btn" data-action="random-track" id="btn-edit-random">Random → Train</button>
+            <button type="button" class="action-btn" data-action="next-circuit" id="btn-edit-next">Next</button>
             <button type="button" class="action-btn" data-action="reset-track">Reset</button>
           </div>
         </div>
@@ -235,7 +232,7 @@ export class Hud {
 
       <div class="learn-meter hidden" id="learn-meter">
         <div class="learn-meter-top">
-          <span id="learn-label">Training AI · 0% (fills to 100% when race-ready)</span>
+          <span id="learn-label">Training</span>
           <span id="stat-lessons">0 lessons</span>
         </div>
         <div class="learn-track">
@@ -245,50 +242,21 @@ export class Hud {
 
       <div class="impact-flash" id="impact-flash"></div>
 
-      <!-- F1 wheel / gauge cluster -->
       <div class="gauge-cluster hidden" id="gauge-cluster">
-        <div class="rpm-strip" id="rpm-strip">
-          <div class="rpm-fill" id="rpm-fill"></div>
+        <div class="rpm-strip" id="rpm-strip"><div class="rpm-fill" id="rpm-fill"></div></div>
+        <div class="gauge-slim">
+          <div class="speedo-readout">
+            <div class="num" id="stat-speed">0</div>
+            <div class="unit">km/h</div>
+          </div>
+          <div class="gear-value" id="stat-gear">N</div>
+          <div class="pedal-inline">
+            <div class="pedal-track flat"><div class="pedal-fill thr" id="thr-bar"></div></div>
+            <div class="pedal-track flat"><div class="pedal-fill brk" id="brk-bar"></div></div>
+          </div>
+          <div class="tc-lamp" id="tc-lamp">TC</div>
         </div>
-        <div class="gauge-row">
-          <div class="pedal-stack">
-            <div class="pedal-label">THR</div>
-            <div class="pedal-track"><div class="pedal-fill thr" id="thr-bar"></div></div>
-            <div class="pedal-label">BRK</div>
-            <div class="pedal-track"><div class="pedal-fill brk" id="brk-bar"></div></div>
-            <div class="tc-lamp" id="tc-lamp">TC</div>
-          </div>
-          <div class="speedo-dial">
-            <svg viewBox="0 0 120 120" class="dial-svg" aria-hidden="true">
-              <circle cx="60" cy="60" r="52" class="dial-ring" />
-              <circle cx="60" cy="60" r="44" class="dial-face" />
-              <g class="dial-ticks">
-                <line x1="60" y1="12" x2="60" y2="20" />
-                <line x1="96" y1="24" x2="90" y2="30" />
-                <line x1="108" y1="60" x2="100" y2="60" />
-                <line x1="96" y1="96" x2="90" y2="90" />
-                <line x1="60" y1="108" x2="60" y2="100" />
-                <line x1="24" y1="96" x2="30" y2="90" />
-                <line x1="12" y1="60" x2="20" y2="60" />
-                <line x1="24" y1="24" x2="30" y2="30" />
-              </g>
-              <line id="speed-needle" class="dial-needle" x1="60" y1="60" x2="60" y2="22" />
-              <circle cx="60" cy="60" r="4" class="dial-hub" />
-            </svg>
-            <div class="speedo-readout">
-              <div class="num" id="stat-speed">0</div>
-              <div class="unit">KM/H</div>
-            </div>
-          </div>
-          <div class="gear-stack">
-            <div class="gear-label">GEAR</div>
-            <div class="gear-value" id="stat-gear">N</div>
-            <div class="gear-sub">ERS · MAP</div>
-            <div class="ers-pips">
-              <span></span><span></span><span></span><span></span><span></span>
-            </div>
-          </div>
-        </div>
+        <svg class="hidden-needle" aria-hidden="true"><line id="speed-needle" x1="0" y1="0" x2="0" y2="0" /></svg>
       </div>
 
       <!-- Bottom race HUD: gauges + touch only (telemetry/actions live up top) -->
@@ -328,11 +296,11 @@ export class Hud {
         <div class="overlay-card">
           <h1>GR<span>ID</span></h1>
           <div class="overlay-actions overlay-actions-stack">
-            <button type="button" class="action-btn primary action-btn-xl" data-action="start-edit">1 · Build Track</button>
-            <button type="button" class="action-btn" data-action="start-train">2 · Watch All Sims</button>
-            <button type="button" class="action-btn ghost" data-action="start-race">3 · Race (needs train)</button>
+            <button type="button" class="action-btn primary action-btn-xl" data-action="start-edit">Build track</button>
+            <button type="button" class="action-btn" data-action="start-train">Watch training</button>
+            <button type="button" class="action-btn ghost" data-action="start-race">Race</button>
           </div>
-          <p class="overlay-note">Watch every car train. Race unlocks after a finished lap.</p>
+          <p class="overlay-note">Train until a car finishes a lap, then race the champion.</p>
         </div>
       </div>
     `;
@@ -357,7 +325,6 @@ export class Hud {
     this.watchBtn = this.root.querySelector("#btn-watch")!;
     this.startLights = this.root.querySelector("#start-lights")!;
     this.gaugeCluster = this.root.querySelector("#gauge-cluster")!;
-    this.speedNeedle = this.root.querySelector("#speed-needle")!;
     this.rpmFill = this.root.querySelector("#rpm-fill")!;
     this.gearEl = this.root.querySelector("#stat-gear")!;
     this.thrBar = this.root.querySelector("#thr-bar")!;
@@ -433,34 +400,34 @@ export class Hud {
     if (!host) return;
     if (mode === "train") {
       host.innerHTML = `
-        <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
-        <button type="button" class="wheel-btn" data-action="fast-learn" id="btn-fast-learn">FAST LEARN</button>
-        <button type="button" class="wheel-btn" data-action="retrain-fresh">RESTART</button>
-        <button type="button" class="wheel-btn" data-action="watch-champ" id="btn-train-watch">CHAMP</button>
-        <button type="button" class="wheel-btn primary" data-action="start-race" id="btn-race-now">RACE</button>
+        <button type="button" class="wheel-btn" data-action="next-circuit">Next track</button>
+        <button type="button" class="wheel-btn" data-action="fast-learn" id="btn-fast-learn">Fast learn</button>
+        <button type="button" class="wheel-btn" data-action="retrain-fresh">Restart</button>
+        <button type="button" class="wheel-btn" data-action="watch-champ" id="btn-train-watch">Champ</button>
+        <button type="button" class="wheel-btn primary" data-action="start-race" id="btn-race-now">Race</button>
       `;
       this.bindButtons();
       this.setFastLearn(false);
       this.setTrainedReady(this.trainedReady);
     } else if (mode === "race") {
       host.innerHTML = `
-        <button type="button" class="wheel-btn" data-action="retry-race">RESTART LAP</button>
-        <button type="button" class="wheel-btn" data-action="start-train">TRAIN</button>
-        <button type="button" class="wheel-btn" data-action="back-menu">MENU</button>
+        <button type="button" class="wheel-btn" data-action="retry-race">Restart lap</button>
+        <button type="button" class="wheel-btn" data-action="start-train">Train</button>
+        <button type="button" class="wheel-btn" data-action="back-menu">Menu</button>
       `;
       this.bindButtons();
     } else if (mode === "edit") {
       host.innerHTML = `
-        <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
-        <button type="button" class="wheel-btn" data-action="random-track">RANDOM → TRAIN</button>
-        <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
+        <button type="button" class="wheel-btn" data-action="next-circuit">Next track</button>
+        <button type="button" class="wheel-btn" data-action="random-track">Random → Train</button>
+        <button type="button" class="wheel-btn primary" data-action="start-train">Train</button>
       `;
       this.bindButtons();
     } else {
       host.innerHTML = `
-        <button type="button" class="wheel-btn" data-action="next-circuit">NEXT CIRCUIT</button>
-        <button type="button" class="wheel-btn primary" data-action="start-train">TRAIN</button>
-        <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">RACE</button>
+        <button type="button" class="wheel-btn" data-action="next-circuit">Next track</button>
+        <button type="button" class="wheel-btn primary" data-action="start-train">Train</button>
+        <button type="button" class="wheel-btn" data-action="start-race" id="btn-cockpit-race">Race</button>
       `;
       this.bindButtons();
       this.setTrainedReady(this.trainedReady);
@@ -505,9 +472,9 @@ export class Hud {
       this.progressFill.style.width = `${pct}%`;
       if (opts.mode === "train") {
         if (this.trainedReady || pct >= 100) {
-          this.learnLabel.textContent = "100% · Bot fully trained — Race ready";
+          this.learnLabel.textContent = "Ready to race";
         } else {
-          this.learnLabel.textContent = `Training AI · ${Math.round(pct)}%`;
+          this.learnLabel.textContent = `Training · ${Math.round(pct)}%`;
         }
       }
     }
@@ -526,18 +493,17 @@ export class Hud {
   }) {
     if (!this.gaugeCluster || this.gaugeCluster.classList.contains("hidden")) return;
     const norm = Math.min(1, Math.abs(opts.speed) / Math.max(1, opts.maxSpeed));
-    // Needle sweeps ~-120° to +120°
-    const angle = -120 + norm * 240;
-    this.speedNeedle.setAttribute("transform", `rotate(${angle} 60 60)`);
     this.rpmFill.style.width = `${Math.round(norm * 100)}%`;
-    this.thrBar.style.height = `${Math.round(Math.max(0, Math.min(1, opts.throttle)) * 100)}%`;
-    this.brkBar.style.height = `${Math.round(Math.max(0, Math.min(1, opts.brake)) * 100)}%`;
-    // Fake gear from speed bands
+    const thr = `${Math.round(Math.max(0, Math.min(1, opts.throttle)) * 100)}%`;
+    const brk = `${Math.round(Math.max(0, Math.min(1, opts.brake)) * 100)}%`;
+    this.thrBar.style.width = thr;
+    this.thrBar.style.height = "100%";
+    this.brkBar.style.width = brk;
+    this.brkBar.style.height = "100%";
     const gear =
       opts.kmh < 5 ? "N" : opts.kmh < 80 ? "1" : opts.kmh < 140 ? "2" : opts.kmh < 200 ? "3" : opts.kmh < 260 ? "4" : opts.kmh < 320 ? "5" : "6";
     this.gearEl.textContent = gear;
-    const tcOn = Math.abs(opts.steer) > 0.25 && norm > 0.4;
-    this.tcLamp.classList.toggle("active", tcOn);
+    this.tcLamp.classList.toggle("active", Math.abs(opts.steer) > 0.25 && norm > 0.4);
   }
 
   /** Brief red flash when the car kisses a wall. */

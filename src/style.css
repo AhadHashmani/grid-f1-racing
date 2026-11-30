@@ -1,15 +1,15 @@
 :root {
-  --bg: #07080c;
-  --panel: rgba(10, 12, 18, 0.82);
-  --panel-border: rgba(255, 255, 255, 0.08);
-  --red: #e10600;
-  --red-glow: rgba(225, 6, 0, 0.45);
-  --white: #f4f4f6;
-  --muted: #9aa3b5;
-  --accent: #00d2be;
-  --amber: #ff8700;
-  --font-display: "Orbitron", sans-serif;
-  --font-body: "Rajdhani", sans-serif;
+  --bg: #0c0e12;
+  --panel: rgba(12, 14, 18, 0.78);
+  --panel-border: rgba(255, 255, 255, 0.1);
+  --red: #d00a00;
+  --red-glow: rgba(208, 10, 0, 0.28);
+  --white: #f2f3f5;
+  --muted: #8b93a3;
+  --accent: #e8eaee;
+  --amber: #e8a54b;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "DM Sans", system-ui, sans-serif;
 }
 
 * {
@@ -38,27 +38,25 @@ body,
   inset: 0;
   display: grid;
   place-content: center;
-  gap: 0.6rem;
+  gap: 0.45rem;
   font-family: var(--font-display);
-  font-size: clamp(2rem, 6vw, 3.2rem);
-  letter-spacing: 0.16em;
-  font-weight: 800;
-  background:
-    radial-gradient(ellipse at 30% 20%, rgba(225, 6, 0, 0.22), transparent 45%),
-    var(--bg);
+  font-size: clamp(2rem, 6vw, 3rem);
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  background: var(--bg);
 }
 
 .boot span {
-  color: var(--red);
+  color: var(--white);
 }
 
 .boot small {
   display: block;
   text-align: center;
   font-family: var(--font-body);
-  font-size: 0.95rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
   color: var(--muted);
 }
 
@@ -157,21 +155,11 @@ canvas {
 
 .brand-mark {
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: clamp(1.4rem, 3vw, 2rem);
-  letter-spacing: 0.18em;
+  font-weight: 700;
+  font-size: clamp(1.55rem, 3vw, 2.1rem);
+  letter-spacing: 0.04em;
   line-height: 1;
-}
-
-.brand-mark span {
-  color: var(--red);
-}
-
-.brand-sub {
-  font-size: 0.85rem;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--muted);
+  color: var(--white);
 }
 
 .top-controls {
@@ -191,11 +179,11 @@ canvas {
 
 .flow-steps {
   display: flex;
-  gap: 0.45rem;
-  font-family: var(--font-display);
-  font-size: 0.62rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  gap: 0.55rem;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
   color: var(--muted);
 }
 
@@ -208,15 +196,15 @@ canvas {
 
 .flow-steps .step.done {
   opacity: 0.9;
-  color: var(--accent);
-  border-color: rgba(0, 210, 190, 0.35);
+  color: var(--white);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .flow-steps .step.go {
   opacity: 1;
   color: var(--white);
-  border-color: rgba(225, 6, 0, 0.55);
-  background: rgba(225, 6, 0, 0.18);
+  border-color: rgba(208, 10, 0, 0.5);
+  background: rgba(208, 10, 0, 0.16);
 }
 
 .mode-bar {
@@ -242,30 +230,29 @@ canvas {
 
 .mode-bar button,
 .action-btn {
-  font-family: var(--font-display);
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-transform: none;
   border: 1px solid var(--panel-border);
   background: var(--panel);
   color: var(--white);
-  padding: 0.65rem 0.9rem;
-  border-radius: 2px;
+  padding: 0.55rem 0.85rem;
+  border-radius: 4px;
   cursor: pointer;
-  backdrop-filter: blur(10px);
-  transition: border-color 0.2s, background 0.2s, transform 0.15s, box-shadow 0.2s;
+  backdrop-filter: blur(8px);
+  transition: border-color 0.15s, background 0.15s;
 }
 
 .mode-bar button:hover,
 .action-btn:hover {
   border-color: rgba(255, 255, 255, 0.28);
-  transform: translateY(-1px);
 }
 
 .mode-bar button.active {
   background: var(--red);
   border-color: var(--red);
-  box-shadow: 0 0 24px var(--red-glow);
 }
 
 
@@ -277,11 +264,11 @@ canvas {
   left: 50%;
   top: 5.8rem;
   transform: translateX(-50%);
-  width: min(460px, calc(100vw - 2rem));
+  width: min(420px, calc(100vw - 2rem));
   background: var(--panel);
-  border: 1px solid rgba(255, 135, 0, 0.35);
-  border-top: 3px solid var(--amber);
-  backdrop-filter: blur(12px);
+  border: 1px solid var(--panel-border);
+  border-top: 2px solid rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(10px);
   padding: 1rem 1.1rem 1.05rem;
   z-index: 220;
   isolation: isolate;
@@ -430,32 +417,32 @@ canvas {
 }
 
 .tel-cell {
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top: 2px solid var(--red);
-  border-radius: 4px;
-  padding: 0.35rem 0.4rem 0.4rem;
+  background: transparent;
+  border: none;
+  border-left: 2px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0;
+  padding: 0.1rem 0.45rem;
   min-width: 0;
 }
 
 .tel-label {
-  font-family: var(--font-display);
-  font-size: 0.5rem;
-  letter-spacing: 0.16em;
+  font-family: var(--font-body);
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
   color: var(--muted);
 }
 
 .tel-value {
   font-family: var(--font-display);
-  font-size: clamp(0.85rem, 2.2vw, 1.15rem);
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: clamp(0.95rem, 2vw, 1.2rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.tel-value.accent { color: var(--accent); }
+.tel-value.accent { color: var(--white); }
 .tel-value.amber { color: var(--amber); }
 
 .cockpit-center {
@@ -538,23 +525,23 @@ canvas {
 }
 
 .wheel-btn {
-  font-family: var(--font-display);
-  font-size: 0.58rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-transform: none;
   color: var(--white);
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  padding: 0.55rem 0.75rem;
-  min-height: 2.35rem;
+  border-radius: 4px;
+  padding: 0.45rem 0.7rem;
+  min-height: 2.1rem;
   cursor: pointer;
 }
 
 .wheel-btn.primary {
-  background: linear-gradient(180deg, #ff2a22, #b10000);
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow: 0 0 18px rgba(225, 6, 0, 0.35);
+  background: var(--red);
+  border-color: var(--red);
 }
 
 .wheel-btn.locked,
@@ -564,7 +551,7 @@ canvas {
 }
 
 .wheel-btn:hover:not(:disabled):not(.locked) {
-  border-color: rgba(0, 210, 190, 0.55);
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 @media (max-width: 900px) {
@@ -614,12 +601,13 @@ canvas {
 .overlay-card h1 {
   font-family: var(--font-display);
   font-size: clamp(1.8rem, 5vw, 2.6rem);
-  letter-spacing: 0.14em;
+  letter-spacing: 0.04em;
+  font-weight: 700;
   margin-bottom: 1rem;
 }
 
 .overlay-card h1 span {
-  color: var(--red);
+  color: var(--white);
 }
 
 .overlay-lead {
@@ -673,14 +661,13 @@ canvas {
 .action-btn.primary {
   background: var(--red);
   border-color: var(--red);
-  box-shadow: 0 0 28px var(--red-glow);
 }
 
 .action-btn.ghost {
   background: transparent;
 }
 
-/* Compact F1 cluster — left edge so chase cam / car stay clear */
+/* Slim race readout — corner, not a fake steering wheel */
 .gauge-cluster {
   position: absolute;
   left: 0.7rem;
@@ -688,17 +675,52 @@ canvas {
   right: auto;
   transform: none;
   z-index: 9;
-  width: min(210px, 42vw);
+  width: min(200px, 44vw);
   pointer-events: none;
-  padding: 0.35rem 0.45rem 0.4rem;
-  background:
-    linear-gradient(180deg, rgba(12, 14, 20, 0.82), rgba(6, 8, 12, 0.88));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-  box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.4),
-    inset 0 -2px 0 rgba(225, 6, 0, 0.4);
-  backdrop-filter: blur(8px);
+  padding: 0.4rem 0.55rem 0.45rem;
+  background: rgba(10, 12, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  backdrop-filter: blur(6px);
+}
+
+.gauge-slim {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.gauge-slim .speedo-readout {
+  position: static;
+  transform: none;
+  text-align: left;
+}
+
+.gauge-slim .gear-value {
+  font-size: 1.35rem;
+  min-width: 1.1rem;
+}
+
+.pedal-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+}
+
+.pedal-track.flat {
+  width: 100%;
+  height: 5px;
+  align-items: stretch;
+}
+
+.pedal-track.flat .pedal-fill {
+  height: 100% !important;
+  width: 0%;
+}
+
+.hidden-needle {
+  display: none;
 }
 
 .mode-race .touch-pad {
@@ -774,7 +796,7 @@ canvas {
 }
 
 .pedal-fill.thr {
-  background: linear-gradient(180deg, #00d2be, #007a6e);
+  background: #6ecf8e;
 }
 
 .pedal-fill.brk {
@@ -795,10 +817,9 @@ canvas {
 
 .tc-lamp.active {
   color: #0b1020;
-  background: #00d2be;
-  border-color: #00d2be;
+  background: #e8a54b;
+  border-color: #e8a54b;
   opacity: 1;
-  box-shadow: 0 0 12px rgba(0, 210, 190, 0.55);
 }
 
 .speedo-dial {

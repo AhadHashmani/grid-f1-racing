@@ -252,7 +252,15 @@ export function createF1CarMesh(color = 0xe10600, detailed = true): THREE.Group 
     }
   }
 
-  group.scale.setScalar(1.12);
+  // Exhaust tips
+  for (const side of [-1, 1]) {
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.12, 8), carbonMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.set(side * 0.18, 0.28, -1.55);
+    group.add(tip);
+  }
+
+  group.scale.setScalar(1.18);
   return group;
 }
 

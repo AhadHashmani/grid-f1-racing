@@ -24,12 +24,14 @@ export class ChaseCamera {
   }
 
   update(car: Car, dt: number) {
-    const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), car.yaw);
+    const quat = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(-car.pitch * 0.85, car.yaw, 0, "YXZ"),
+    );
     const heightBoost = car.groundY;
     const offset = this.idealOffset.clone().applyQuaternion(quat).add(car.position);
-    offset.y += heightBoost + car.pitch * 1.5;
+    offset.y += heightBoost + Math.abs(car.pitch) * 2.2;
     const look = this.idealLook.clone().applyQuaternion(quat).add(car.position);
-    look.y += heightBoost + 0.4;
+    look.y += heightBoost + 0.5 - car.pitch * 2.5;
 
     // Speed-based camera pullback
     const speedPull = Math.min(Math.abs(car.speed) * 0.12, 4);

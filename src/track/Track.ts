@@ -80,7 +80,86 @@ export class Track {
   }
 
   pitchAtProgress(progress: number): number {
-    return Math.atan(gradeAt(progress, this.elevation, this.totalLength));
+    // Amplify visual pitch so climbs/descents read clearly in chase cam
+    return Math.atan(gradeAt(progress, this.elevation, this.totalLength) * 1.65);
+  }
+
+  /** Earth bank under elevated asphalt so hills look solid, not floating. */
+  private buildEmbankment(half: number, theme: TrackTheme): THREE.Mesh {
+    const n = this.samples.length;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const bank = half + 2.8;
+    for (let i = 0; i < n; i++) {
+      const s = this.samples[i];
+      const yTop = s.position.y - 0.02;
+      const yBot = Math.min(-0.5, yTop - Math.max(1.2, yTop + 0.8));
+      const lx = s.position.x + s.normal.x * bank;
+      const lz = s.position.z + s.normal.z * bank;
+      const rx = s.position.x - s.normal.x * bank;
+      const rz = s.position.z - s.normal.z * bank;
+      const clx = s.position.x + s.normal.x * (half + 0.1);
+      const clz = s.position.z + s.normal.z * (half + 0.1);
+      const crx = s.position.x - s.normal.x * (half + 0.1);
+      const crz = s.position.z - s.normal.z * (half + 0.1);
+      // outer L, outer R, inner R, inner L (top) then same at bottom — strip sides
+      positions.push(lx, yBot, lz, rx, yBot, rz, crx, yTop, crz, clx, yTop, clz);
+    }
+    for (let i = 0; i < n; i++) {
+      const a = i * 4;
+      const b = ((i + 1) % n) * 4;
+      // top deck of bank (grass shoulder)
+      indices.push(a + 3, b + 3, a + 2, a + 2, b + 3, b + 2);
+      // outer slope left
+      indices.push(a, b, a + 3, a + 3, b, b + 3);
+      // outer slope right
+      indices.push(a + 1, a + 2, b + 1, a + 2, b + 2, b + 1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({
+        color: theme.ground,
+        roughness: 0.94,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      }),
+    );
+  }
+
+  /** Dark underside of elevated ribbon. */
+  private buildRoadUnderside(half: number): THREE.Mesh {
+    const n = this.samples.length;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const s = this.samples[i];
+      const y = s.position.y - 0.08;
+      const l = s.position.clone().addScaledVector(s.normal, half);
+      const r = s.position.clone().addScaledVector(s.normal, -half);
+      positions.push(l.x, y, l.z, r.x, y, r.z);
+    }
+    for (let i = 0; i < n; i++) {
+      const a = i * 2;
+      const b = ((i + 1) % n) * 2;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({
+        color: 0x1a1c20,
+        roughness: 0.9,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+      }),
+    );
   }
 
   private disposeObject(obj: THREE.Object3D) {
@@ -200,6 +279,8 @@ export class Track {
     });
     this.roadMesh = new THREE.Mesh(roadGeo, roadMat);
     this.meshGroup.add(this.roadMesh);
+    this.meshGroup.add(this.buildEmbankment(half, theme));
+    this.meshGroup.add(this.buildRoadUnderside(half));
 
     const dummy = new THREE.Object3D();
 
