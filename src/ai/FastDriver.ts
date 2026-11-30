@@ -48,6 +48,8 @@ function fillSense(
 export type DriveStyle = {
   /** 0..1 — higher = hotter race pace (more throttle, later braking). */
   aggression?: number;
+  /** Wall hits scrub speed but do not DNF the car. */
+  keepGoing?: boolean;
 };
 
 /** Drive a visual Car with a FastBrain — prefer FastTrack sensing (same as training). */
@@ -59,7 +61,12 @@ export function driveWithFastBrain(
   fastTrack?: FastTrack | null,
   style: DriveStyle = {},
 ) {
-  if (!car.alive) return;
+  const keepGoing = !!style.keepGoing;
+  if (!car.alive && !keepGoing) return;
+  if (!car.alive && keepGoing) {
+    car.alive = true;
+    car.setGhost(false);
+  }
   const aggression = Math.max(0, Math.min(1, style.aggression ?? 0.35));
 
   let progress = 0;
@@ -98,9 +105,15 @@ export function driveWithFastBrain(
       car.position.x = clamped.x;
       car.position.z = clamped.z;
       car.syncMesh();
-      car.alive = false;
-      car.setGhost(true);
-      return;
+      if (keepGoing) {
+        car.speed *= 0.35;
+        car.alive = true;
+        car.setGhost(false);
+      } else {
+        car.alive = false;
+        car.setGhost(true);
+        return;
+      }
     }
   } else {
     const origin = car.position;
@@ -129,9 +142,15 @@ export function driveWithFastBrain(
     if (!proj.onTrack) {
       track.resolveWall(car.position);
       car.syncMesh();
-      car.alive = false;
-      car.setGhost(true);
-      return;
+      if (keepGoing) {
+        car.speed *= 0.35;
+        car.alive = true;
+        car.setGhost(false);
+      } else {
+        car.alive = false;
+        car.setGhost(true);
+        return;
+      }
     }
   }
 
@@ -227,14 +246,15 @@ export function driveWithFastBrain(
       car.position.z = after.z;
       car.syncMesh();
       if (after.hit) {
-        // Any wall contact: clamp + scrub. Breach past asphalt: DNF.
-        car.speed *= after.breach ? 0 : 0.25;
-        if (after.breach) {
+        car.speed *= after.breach ? (keepGoing ? 0.2 : 0) : 0.25;
+        car.lastProgress = after.progress;
+        if (after.breach && !keepGoing) {
           car.alive = false;
           car.setGhost(true);
-          car.lastProgress = after.progress;
           return;
         }
+        car.alive = true;
+        car.setGhost(false);
       }
     } else if (track.resolveWall(car.position, car.lastProgress)) {
       car.speed *= 0.25;

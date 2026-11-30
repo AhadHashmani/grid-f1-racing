@@ -759,44 +759,47 @@ export class Game {
         this.player.position.z = after.z;
         this.player.syncMesh();
         if (after.hit) {
-          this.player.speed = 0;
-          this.player.alive = false;
-          this.player.setGhost(true);
+          // Contact = scrub speed and keep racing (no auto DNF / retry)
+          this.player.speed *= after.breach ? 0.2 : 0.4;
+          this.player.alive = true;
+          this.player.setGhost(false);
           this.player.lastProgress = after.progress;
-          break;
+          this.hud.flashImpact();
         }
       } else if (this.track.resolveWall(this.player.position, this.player.lastProgress)) {
-        this.player.speed = 0;
+        this.player.speed *= 0.35;
         this.player.syncMesh();
-        this.player.alive = false;
-        this.player.setGhost(true);
-        break;
+        this.player.alive = true;
+        this.player.setGhost(false);
+        this.hud.flashImpact();
       }
     }
-    this.player.updateRaceProgress(this.track, this.checkpoints, Math.floor(this.sessionTime * 60), false);
+    this.player.updateRaceProgress(
+      this.track,
+      this.checkpoints,
+      Math.floor(this.sessionTime * 60),
+      false,
+      true,
+    );
 
-    if (this.rival.alive && this.rivalBrain) {
+    if (this.rivalBrain) {
+      // Rival also keeps going after wall contact
+      if (!this.rival.alive) {
+        this.rival.alive = true;
+        this.rival.setGhost(false);
+        this.rival.speed = Math.max(this.rival.speed, 6);
+      }
       driveWithFastBrain(this.rival, this.rivalBrain, this.track, dt, this.driveTrack, {
         aggression: 0.88,
+        keepGoing: true,
       });
-      this.rival.updateRaceProgress(this.track, this.checkpoints, Math.floor(this.sessionTime * 60), false);
-    } else if (this.rival && !this.rival.alive && this.rivalBrain) {
-      // Soft recovery — keep lap tally, respawn so the fight stays competitive
-      const laps = this.rival.lapCount;
-      this.rival.reset(this.track, 1);
-      this.rival.lapCount = laps;
-      this.rival.speed = 10;
-    }
-
-    if (!this.player.alive) {
-      this.finished = true;
-      this.hud.hideStartLights();
-      this.hud.showResult("DNF", "You left the racing line. Reset and attack the lap again.", [
-        { label: "Retry", action: "retry-race", primary: true },
-        { label: "Edit Track", action: "start-edit" },
-        { label: "Menu", action: "back-menu" },
-      ]);
-      return;
+      this.rival.updateRaceProgress(
+        this.track,
+        this.checkpoints,
+        Math.floor(this.sessionTime * 60),
+        false,
+        true,
+      );
     }
 
     this.chase.update(this.player, dt);
@@ -866,6 +869,10 @@ export class Game {
       timeSec: this.sessionTime,
       speed,
       mode: this.mode,
+      maxSpeed: this.player?.maxSpeed ?? this.watchCar?.maxSpeed ?? RACE_DRIVE.maxSpeed,
+      throttle: this.player?.throttleInput ?? 0,
+      brake: this.player?.brakeInput ?? 0,
+      steer: this.player?.steerInput ?? 0,
       progress,
       lessons,
     });

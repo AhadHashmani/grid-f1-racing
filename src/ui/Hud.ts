@@ -22,6 +22,14 @@ export class Hud {
   private raceBtn!: HTMLButtonElement;
   private watchBtn!: HTMLButtonElement;
   private startLights!: HTMLElement;
+  private gaugeCluster!: HTMLElement;
+  private speedNeedle!: HTMLElement;
+  private rpmFill!: HTMLElement;
+  private gearEl!: HTMLElement;
+  private thrBar!: HTMLElement;
+  private brkBar!: HTMLElement;
+  private tcLamp!: HTMLElement;
+  private impactFlash!: HTMLElement;
   private onMode: ((mode: GameMode) => void) | null = null;
   private onAction: ((action: string) => void) | null = null;
   private onTouch: ((control: "forward" | "left" | "right" | "brake", down: boolean) => void) | null =
@@ -202,11 +210,6 @@ export class Hud {
         </div>
       </div>
 
-      <div class="speedo">
-        <div class="num" id="stat-speed">0</div>
-        <div class="unit">KM/H</div>
-      </div>
-
       <div class="learn-meter hidden" id="learn-meter">
         <div class="learn-meter-top">
           <span id="learn-label">Training AI · 0% (fills to 100% when race-ready)</span>
@@ -217,7 +220,55 @@ export class Hud {
         </div>
       </div>
 
-      <!-- Single F1 cockpit bar — replaces stacked help + hud + pad overlays -->
+      <div class="impact-flash" id="impact-flash"></div>
+
+      <!-- F1 wheel / gauge cluster -->
+      <div class="gauge-cluster hidden" id="gauge-cluster">
+        <div class="rpm-strip" id="rpm-strip">
+          <div class="rpm-fill" id="rpm-fill"></div>
+        </div>
+        <div class="gauge-row">
+          <div class="pedal-stack">
+            <div class="pedal-label">THR</div>
+            <div class="pedal-track"><div class="pedal-fill thr" id="thr-bar"></div></div>
+            <div class="pedal-label">BRK</div>
+            <div class="pedal-track"><div class="pedal-fill brk" id="brk-bar"></div></div>
+            <div class="tc-lamp" id="tc-lamp">TC</div>
+          </div>
+          <div class="speedo-dial">
+            <svg viewBox="0 0 120 120" class="dial-svg" aria-hidden="true">
+              <circle cx="60" cy="60" r="52" class="dial-ring" />
+              <circle cx="60" cy="60" r="44" class="dial-face" />
+              <g class="dial-ticks">
+                <line x1="60" y1="12" x2="60" y2="20" />
+                <line x1="96" y1="24" x2="90" y2="30" />
+                <line x1="108" y1="60" x2="100" y2="60" />
+                <line x1="96" y1="96" x2="90" y2="90" />
+                <line x1="60" y1="108" x2="60" y2="100" />
+                <line x1="24" y1="96" x2="30" y2="90" />
+                <line x1="12" y1="60" x2="20" y2="60" />
+                <line x1="24" y1="24" x2="30" y2="30" />
+              </g>
+              <line id="speed-needle" class="dial-needle" x1="60" y1="60" x2="60" y2="22" />
+              <circle cx="60" cy="60" r="4" class="dial-hub" />
+            </svg>
+            <div class="speedo-readout">
+              <div class="num" id="stat-speed">0</div>
+              <div class="unit">KM/H</div>
+            </div>
+          </div>
+          <div class="gear-stack">
+            <div class="gear-label">GEAR</div>
+            <div class="gear-value" id="stat-gear">N</div>
+            <div class="gear-sub">ERS · MAP</div>
+            <div class="ers-pips">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Single F1 cockpit bar -->
       <div class="cockpit" id="cockpit">
         <div class="cockpit-rail">
           <div class="cockpit-telemetry" id="stats">
@@ -307,6 +358,14 @@ export class Hud {
     this.raceBtn = this.root.querySelector("#btn-race")!;
     this.watchBtn = this.root.querySelector("#btn-watch")!;
     this.startLights = this.root.querySelector("#start-lights")!;
+    this.gaugeCluster = this.root.querySelector("#gauge-cluster")!;
+    this.speedNeedle = this.root.querySelector("#speed-needle")!;
+    this.rpmFill = this.root.querySelector("#rpm-fill")!;
+    this.gearEl = this.root.querySelector("#stat-gear")!;
+    this.thrBar = this.root.querySelector("#thr-bar")!;
+    this.brkBar = this.root.querySelector("#brk-bar")!;
+    this.tcLamp = this.root.querySelector("#tc-lamp")!;
+    this.impactFlash = this.root.querySelector("#impact-flash")!;
 
     this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) => {
       this.modeButtons[btn.dataset.mode!] = btn;
@@ -344,6 +403,7 @@ export class Hud {
     this.editCoach.classList.toggle("hidden", mode !== "edit");
     this.progressEl.classList.toggle("hidden", mode !== "train");
     this.touchPad.classList.toggle("hidden", mode !== "race");
+    this.gaugeCluster.classList.toggle("hidden", mode !== "race" && mode !== "watch");
     this.root.classList.toggle("mode-edit", mode === "edit");
     this.root.classList.toggle("mode-race", mode === "race");
     this.root.classList.toggle("mode-train", mode === "train");
@@ -419,6 +479,10 @@ export class Hud {
     mode: GameMode;
     progress?: number;
     lessons?: number;
+    maxSpeed?: number;
+    throttle?: number;
+    brake?: number;
+    steer?: number;
   }) {
     this.genEl.textContent = String(opts.generation);
     this.scoreEl.textContent = String(opts.bestScore);
@@ -427,9 +491,17 @@ export class Hud {
         ? `Lap ${opts.lap}`
         : `${opts.alive}${opts.lap > 0 ? ` · Lap ${opts.lap}` : ""}`;
     this.timeEl.textContent = formatTime(opts.timeSec);
-    // Race pace maps higher — training still reads fine
-    const speedScale = opts.mode === "race" ? 7.4 : 8.2;
-    this.speedEl.textContent = String(Math.round(Math.abs(opts.speed) * speedScale));
+    const speedScale = opts.mode === "race" || opts.mode === "watch" ? 7.4 : 8.2;
+    const kmh = Math.round(Math.abs(opts.speed) * speedScale);
+    this.speedEl.textContent = String(kmh);
+    this.updateGauges({
+      kmh,
+      speed: opts.speed,
+      maxSpeed: opts.maxSpeed ?? 48,
+      throttle: opts.throttle ?? 0,
+      brake: opts.brake ?? 0,
+      steer: opts.steer ?? 0,
+    });
     if (opts.progress != null) {
       const pct = Math.max(0, Math.min(100, opts.progress * 100));
       this.progressFill.style.width = `${pct}%`;
@@ -444,6 +516,38 @@ export class Hud {
     if (opts.lessons != null) {
       this.lessonsEl.textContent = `${opts.lessons} lesson${opts.lessons === 1 ? "" : "s"}`;
     }
+  }
+
+  private updateGauges(opts: {
+    kmh: number;
+    speed: number;
+    maxSpeed: number;
+    throttle: number;
+    brake: number;
+    steer: number;
+  }) {
+    if (!this.gaugeCluster || this.gaugeCluster.classList.contains("hidden")) return;
+    const norm = Math.min(1, Math.abs(opts.speed) / Math.max(1, opts.maxSpeed));
+    // Needle sweeps ~-120° to +120°
+    const angle = -120 + norm * 240;
+    this.speedNeedle.setAttribute("transform", `rotate(${angle} 60 60)`);
+    this.rpmFill.style.width = `${Math.round(norm * 100)}%`;
+    this.thrBar.style.height = `${Math.round(Math.max(0, Math.min(1, opts.throttle)) * 100)}%`;
+    this.brkBar.style.height = `${Math.round(Math.max(0, Math.min(1, opts.brake)) * 100)}%`;
+    // Fake gear from speed bands
+    const gear =
+      opts.kmh < 5 ? "N" : opts.kmh < 80 ? "1" : opts.kmh < 140 ? "2" : opts.kmh < 200 ? "3" : opts.kmh < 260 ? "4" : opts.kmh < 320 ? "5" : "6";
+    this.gearEl.textContent = gear;
+    const tcOn = Math.abs(opts.steer) > 0.25 && norm > 0.4;
+    this.tcLamp.classList.toggle("active", tcOn);
+  }
+
+  /** Brief red flash when the car kisses a wall. */
+  flashImpact() {
+    this.impactFlash.classList.remove("show");
+    // restart animation
+    void this.impactFlash.offsetWidth;
+    this.impactFlash.classList.add("show");
   }
 
   showBanner(text: string, ms = 2600) {

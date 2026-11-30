@@ -96,6 +96,7 @@ canvas {
 #ui .cockpit,
 #ui .cockpit-actions,
 #ui .wheel-btn,
+#ui .gauge-cluster,
 #ui .edit-coach,
 #ui .edit-coach-actions,
 #ui .edit-coach-secondary,
@@ -644,29 +645,223 @@ canvas {
   background: transparent;
 }
 
-.speedo {
+/* F1 steering-wheel gauge cluster */
+.gauge-cluster {
   position: absolute;
   left: 50%;
-  bottom: 7.6rem;
+  bottom: 7.4rem;
   transform: translateX(-50%);
-  text-align: center;
-  font-family: var(--font-display);
+  z-index: 9;
+  width: min(420px, calc(100vw - 1.5rem));
   pointer-events: none;
-  z-index: 7;
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+  padding: 0.55rem 0.7rem 0.65rem;
+  background:
+    linear-gradient(180deg, rgba(18, 20, 28, 0.96), rgba(6, 8, 12, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px 18px 10px 10px;
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -3px 0 rgba(225, 6, 0, 0.45);
 }
 
-.speedo .num {
-  font-size: clamp(2rem, 5vw, 3.2rem);
+.gauge-cluster.hidden {
+  display: none;
+}
+
+.rpm-strip {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-bottom: 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rpm-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 55%, #e10600 85%);
+  transition: width 0.08s linear;
+}
+
+.gauge-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.pedal-stack,
+.gear-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.pedal-label,
+.gear-label,
+.gear-sub {
+  font-family: var(--font-display);
+  font-size: 0.48rem;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.pedal-track {
+  width: 14px;
+  height: 64px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.pedal-fill {
+  width: 100%;
+  height: 0%;
+  transition: height 0.08s linear;
+}
+
+.pedal-fill.thr {
+  background: linear-gradient(180deg, #00d2be, #007a6e);
+}
+
+.pedal-fill.brk {
+  background: linear-gradient(180deg, #ff5a52, #e10600);
+}
+
+.tc-lamp {
+  margin-top: 0.2rem;
+  font-family: var(--font-display);
+  font-size: 0.55rem;
+  letter-spacing: 0.12em;
+  padding: 0.2rem 0.35rem;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.tc-lamp.active {
+  color: #0b1020;
+  background: #00d2be;
+  border-color: #00d2be;
+  opacity: 1;
+  box-shadow: 0 0 12px rgba(0, 210, 190, 0.55);
+}
+
+.speedo-dial {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  margin: 0 auto;
+}
+
+.dial-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.dial-ring {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 3;
+}
+
+.dial-face {
+  fill: #0c0e14;
+  stroke: rgba(225, 6, 0, 0.45);
+  stroke-width: 2;
+}
+
+.dial-ticks line {
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 2;
+}
+
+.dial-needle {
+  stroke: #e10600;
+  stroke-width: 3;
+  stroke-linecap: round;
+  transform-origin: 60px 60px;
+}
+
+.dial-hub {
+  fill: #f4f4f6;
+}
+
+.speedo-readout {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  transform: translate(-50%, -40%);
+  text-align: center;
+  font-family: var(--font-display);
+}
+
+.speedo-readout .num {
+  font-size: 1.55rem;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   line-height: 1;
 }
 
-.speedo .unit {
-  font-size: 0.7rem;
-  letter-spacing: 0.24em;
+.speedo-readout .unit {
+  font-size: 0.52rem;
+  letter-spacing: 0.2em;
   color: var(--muted);
+}
+
+.gear-value {
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.ers-pips {
+  display: flex;
+  gap: 3px;
+  margin-top: 0.15rem;
+}
+
+.ers-pips span {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: rgba(0, 210, 190, 0.25);
+  border: 1px solid rgba(0, 210, 190, 0.35);
+}
+
+.ers-pips span:nth-child(-n + 3) {
+  background: rgba(0, 210, 190, 0.75);
+}
+
+.impact-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(225, 6, 0, 0.28), transparent 60%);
+  opacity: 0;
+}
+
+.impact-flash.show {
+  animation: impactPulse 0.35s ease-out;
+}
+
+@keyframes impactPulse {
+  0% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+
+.mode-race .learn-meter {
+  bottom: 15.5rem;
 }
 
 .race-banner {

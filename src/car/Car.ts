@@ -106,13 +106,29 @@ export class Car {
       0.02 + Math.abs(Math.sin(performance.now() * 0.01 + this.speed)) * 0.01 * lean;
   }
 
+  /** Last frame steer input −1..1 (for cockpit + traction). */
+  steerInput = 0;
+  throttleInput = 0;
+  brakeInput = 0;
+
   applyControls(controls: CarControls, dt: number) {
     if (!this.alive) return;
 
+    this.throttleInput = controls.forward ? 1 : 0;
+    this.brakeInput = controls.backward ? 1 : 0;
+    this.steerInput = controls.left && !controls.right ? 1 : controls.right && !controls.left ? -1 : 0;
+
+    const speedNorm = Math.min(1, Math.abs(this.speed) / this.maxSpeed);
+    // Traction control: cut drive when steering hard at speed
+    const tcCut = Math.min(0.72, Math.abs(this.steerInput) * speedNorm * 0.85);
+    const driveScale = 1 - tcCut;
+
     if (controls.forward) {
-      this.speed = Math.min(this.speed + this.acceleration * dt, this.maxSpeed);
+      this.speed = Math.min(
+        this.maxSpeed,
+        this.speed + this.acceleration * driveScale * dt,
+      );
     } else if (controls.backward) {
-      // Hard race braking — managing speed into corners is the skill
       this.speed = Math.max(
         0,
         this.speed - this.acceleration * Math.max(1.35, this.brakeMult) * dt,
@@ -123,9 +139,16 @@ export class Car {
       else if (this.speed < 0) this.speed = Math.min(0, this.speed + drag);
     }
 
-    const steerFactor = THREE.MathUtils.clamp(Math.abs(this.speed) / this.maxSpeed, 0.28, 1);
-    if (controls.left && !controls.right) this.yaw += this.rotSpeed * steerFactor * dt;
-    if (controls.right && !controls.left) this.yaw -= this.rotSpeed * steerFactor * dt;
+    // High-speed cornering scrub — soft TC feel without killing the car
+    if (Math.abs(this.steerInput) > 0.2 && speedNorm > 0.45) {
+      this.speed *= 1 - (0.35 + speedNorm * 0.45) * Math.abs(this.steerInput) * dt;
+    }
+
+    const steerFactor = THREE.MathUtils.clamp(speedNorm, 0.22, 1);
+    // Progressive understeer at high speed
+    const grip = 1 - speedNorm * 0.38;
+    if (controls.left && !controls.right) this.yaw += this.rotSpeed * steerFactor * grip * dt;
+    if (controls.right && !controls.left) this.yaw -= this.rotSpeed * steerFactor * grip * dt;
 
     this.position.x += Math.sin(this.yaw) * this.speed * dt;
     this.position.z += Math.cos(this.yaw) * this.speed * dt;
@@ -153,15 +176,28 @@ export class Car {
     this.syncMesh();
   }
 
-  updateRaceProgress(track: Track, checkpoints: number[], frame: number, training = false) {
+  updateRaceProgress(
+    track: Track,
+    checkpoints: number[],
+    frame: number,
+    training = false,
+    /** Race mode: bounce off walls and keep driving instead of DNF. */
+    keepGoing = false,
+  ) {
     // Walls are rigid — clamp first so the mesh never sits past the barrier
     if (track.resolveWall(this.position, this.lastProgress)) {
       this.syncMesh();
-      this.alive = false;
-      this.setGhost(true);
-      const { progress } = track.project(this.position, this.lastProgress);
-      this.updateScore(checkpoints.length, progress);
-      return;
+      if (keepGoing) {
+        this.speed *= 0.35;
+        this.alive = true;
+        this.setGhost(false);
+      } else {
+        this.alive = false;
+        this.setGhost(true);
+        const { progress } = track.project(this.position, this.lastProgress);
+        this.updateScore(checkpoints.length, progress);
+        return;
+      }
     }
 
     const guided = track.project(this.position, this.lastProgress);
