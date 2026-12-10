@@ -1,4 +1,4 @@
-/** Shared continuous-drive constants so training and race/watch match. */
+/** Continuous-drive parameters for training and the learned driver's timed replay. */
 export const DRIVE = {
   accel: 18,
   maxSpeed: 20,

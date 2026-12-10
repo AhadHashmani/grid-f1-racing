@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Trainer } from "../src/ai/Trainer.ts";
+import { FastBrain } from "../src/sim/FastBrain.ts";
+import { FastTrack } from "../src/sim/FastTrack.ts";
+import { FAST_INPUTS, FastTrainer, POLICY_STEP_SECONDS } from "../src/sim/FastTrainer.ts";
+import { BRAIN_HIDDEN } from "../src/sim/driveParams.ts";
+import { CURATED_CIRCUITS } from "../src/track/curatedTracks.ts";
+import { TRACK_WIDTH } from "../src/track/defaultTrack.ts";
+
+const monza = CURATED_CIRCUITS.find((circuit) => circuit.id === "monza");
+const track = new FastTrack(monza.points, TRACK_WIDTH);
+
+function constantDriver(throttleBias, steerBias, brakeBias) {
+  const brain = new FastBrain(FAST_INPUTS, BRAIN_HIDDEN);
+  brain.w1.fill(0);
+  brain.b1.fill(0);
+  brain.w2.fill(0);
+  brain.b2.set([throttleBias, steerBias, brakeBias]);
+  return brain;
+}
+
+function complete(lap) {
+  while (!lap.done) lap.step();
+  return lap.lapTime;
+}
+
+test("the policy's throttle, steering and brake reach the replay car", () => {
+  const trainer = new FastTrainer(track);
+  const driving = trainer.startPolicyLap(constantDriver(4, 0.6, -4));
+  const braking = trainer.startPolicyLap(constantDriver(-4, -0.6, 4));
+  driving.step();
+  braking.step();
+  assert.ok(driving.state.speed > braking.state.speed);
+  assert.ok(driving.state.lastSteer > 0 && braking.state.lastSteer < 0);
+  assert.ok(driving.state.lastThrottle > braking.state.lastThrottle);
+  assert.ok(driving.state.lastBrake < braking.state.lastBrake);
+});
+
+test("a generation ending without a lap leaves the learned driver locked", () => {
+  for (const headless of [false, true]) {
+    const trainer = new FastTrainer(track, 32, 1);
+    trainer.startFresh();
+    if (headless) trainer.runGeneration();
+    else assert.equal(trainer.liveStep().generationDone, true);
+    assert.equal(trainer.champion, null);
+    assert.equal(trainer.championLapTime, null);
+    assert.ok(trainer.trainingProgress() < 1);
+  }
+});
+
+test("Monza seed 42 qualifies a frozen policy and restores its exact replay", (t) => {
+  const storage = new Map();
+  t.mock.method(Math, "random", seededRandom(42));
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+  });
+  t.after(() => {
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else delete globalThis.localStorage;
+  });
+
+  const trainer = new Trainer();
+  trainer.startForCurrentTrack(monza.points, TRACK_WIDTH, "monza");
+  // A four-car teaching cohort exercises qualification without timing CI on a full swarm.
+  trainer.fast.population = 4;
+  trainer.fast.resetPopulation();
+  let qualified = false;
+  for (let i = 0; i < 1000 && trainer.generation <= 8 && !qualified; i++) {
+    qualified = trainer.liveStep(24).justValidated;
+  }
+  assert.ok(qualified, "the visible training path should validate a model");
+  const time = trainer.bestLapTime;
+  assert.ok(time > 20);
+  assert.equal(trainer.trainingProgress(), 1);
+  const weights = trainer.champion.toJSON();
+  const replay = trainer.fast.startPolicyLap(trainer.champion);
+  assert.equal(complete(replay), time);
+  assert.equal(replay.state.crashed, false);
+  assert.equal(replay.state.framesAlive * POLICY_STEP_SECONDS, time);
+  assert.deepEqual(replay.state.brain.toJSON(), weights, "weights stay frozen throughout evaluation");
+
+  const restored = new Trainer();
+  restored.setTrackHash("spa");
+  assert.equal(restored.hasSavedChampion(), false);
+  assert.equal(restored.loadChampionBrain(), null);
+  restored.setTrackHash("monza");
+  assert.equal(restored.hasSavedChampion(), true);
+  assert.ok(restored.loadChampionBrain());
+  assert.equal(restored.bestLapTime, time);
+  assert.deepEqual(restored.champion.toJSON(), weights);
+  assert.equal(complete(new FastTrainer(track).startPolicyLap(restored.champion)), time);
+  restored.startForCurrentTrack(monza.points, TRACK_WIDTH, "monza");
+  assert.equal(restored.trainingProgress(), 1);
+
+  const [key] = storage.keys();
+  storage.set(key, '{"lapTime":30,"generation":1}');
+  const malformed = new Trainer();
+  malformed.setTrackHash("monza");
+  assert.equal(malformed.hasSavedChampion(), false);
+  assert.equal(malformed.loadChampionBrain(), null);
+  t.diagnostic(`Seed 42, Monza, center rolling start, one clean lap in ${time.toFixed(2)} simulated seconds`);
+});
+
+function seededRandom(seed) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}

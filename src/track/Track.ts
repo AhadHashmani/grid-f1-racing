@@ -451,8 +451,8 @@ export class Track {
 
   /** Stable fingerprint so we can invalidate brains after the layout changes. */
   hashLayout(): string {
-    const parts = this.controlPoints.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`);
-    return `${parts.join("|")}|w${this.width.toFixed(1)}`;
+    const parts = this.controlPoints.map((p) => `${p.x},${p.z}`);
+    return `${parts.join("|")}|w${this.width}`;
   }
 
   /** Soft runoff band outside the wall. */

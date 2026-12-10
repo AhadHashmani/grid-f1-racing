@@ -70,7 +70,7 @@ function stress(name, pts) {
 
 let ok = stress("default", DEFAULT_CONTROL_POINTS);
 for (let i = 0; i < 8; i++) {
-  ok = stress(`random-${i}`, generateRandomTrack()) && ok;
+  ok = stress(`random-${i}`, generateRandomTrack(3200 + i)) && ok;
 }
 if (!ok) process.exit(1);
 console.log("tunnel stress passed");

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { driveWithFastBrain, senseForDisplay } from "../ai/FastDriver";
+import { driveAssisted, senseForDisplay } from "../ai/FastDriver";
 import { SensorRays } from "../ai/SensorRays";
 import { Trainer } from "../ai/Trainer";
 import { ChaseCamera } from "../camera/ChaseCamera";
@@ -9,10 +9,12 @@ import { TrainAura } from "../fx/TrainAura";
 import { Input } from "../input/Input";
 import type { FastBrain } from "../sim/FastBrain";
 import { FastTrack } from "../sim/FastTrack";
+import { FastTrainer, POLICY_STEP_SECONDS, type PolicyLap } from "../sim/FastTrainer";
 import { DRIVE, RACE_DRIVE } from "../sim/driveParams";
 import { Track } from "../track/Track";
 import { TrackEditor } from "../track/TrackEditor";
-import { DEFAULT_CONTROL_POINTS, nextPredestinedLayout } from "../track/defaultTrack";
+import { CURATED_CIRCUITS } from "../track/curatedTracks";
+import { DEFAULT_CONTROL_POINTS } from "../track/defaultTrack";
 import { elevationForCircuit, proceduralElevation } from "../track/elevation";
 import { DEFAULT_THEME, themeForCircuit, type TrackTheme } from "../track/trackThemes";
 import { Hud, type GameMode } from "../ui/Hud";
@@ -35,7 +37,9 @@ export class Game {
   private rival: Car | null = null;
   private rivalBrain: FastBrain | null = null;
   private watchCar: Car | null = null;
-  private watchBrain: FastBrain | null = null;
+  private watchLap: PolicyLap | null = null;
+  private watchAccumulator = 0;
+  private trainingPaused = false;
   private checkpoints: number[] = [];
   private sessionTime = 0;
   private raceLaps = RACE_DRIVE.laps;
@@ -47,7 +51,7 @@ export class Game {
   private anim = 0;
   private frameCount = 0;
   private container: HTMLElement;
-  private trackDirty = false;
+  private circuitIndex = 0;
   private leaderPulse = 0;
   private sensorRays = new SensorRays(DRIVE.rayCount);
   private senseBuf = new Float32Array(DRIVE.rayCount);
@@ -94,14 +98,11 @@ export class Game {
     this.track.setElevation(elevationForCircuit("monza"));
 
     this.buildWorld();
-    this.editor = new TrackEditor(this.scene, this.chase.camera, this.track, this.renderer.domElement);
+    this.editor = new TrackEditor(this.scene, this.track, this.renderer.domElement);
     this.editor.setOnChange(() => {
       this.checkpoints = this.track.getCheckpointProgresses();
-      this.trackDirty = true;
       this.trainer.setTrackHash(this.track.hashLayout());
-      this.trainer.champion = null; // layout changed — must retrain
       this.refreshReadyState();
-      this.fitOverview();
       if (this.mode === "edit") this.setEditCamera();
     });
     this.editor.setOnSnap(() => {
@@ -120,6 +121,7 @@ export class Game {
 
     window.addEventListener("resize", () => this.onResize());
     window.addEventListener("keydown", (e) => {
+      if (e.target instanceof HTMLElement && e.target.closest("button, input, select, textarea")) return;
       if (e.code === "Space" && this.mode === "train") {
         e.preventDefault();
         this.setMode("watch");
@@ -159,6 +161,18 @@ export class Game {
       getTrainer: () => self.trainer,
       getDriveTrack: () => self.driveTrack,
       getTrackWidth: () => self.track.width,
+      editorHandles: () => {
+        const rect = self.renderer.domElement.getBoundingClientRect();
+        return self.editor.handles.map((handle) => {
+          const projected = handle.position.clone().project(self.editor.camera);
+          return {
+            x: rect.left + ((projected.x + 1) * rect.width) / 2,
+            y: rect.top + ((1 - projected.y) * rect.height) / 2,
+            trackX: handle.position.x,
+            trackZ: handle.position.z,
+          };
+        });
+      },
       /** Worst lateral past driveHalf among alive agents (≤0 means inside bounds). */
       maxWallOvershoot() {
         const ft = self.trainer.fast?.track ?? self.driveTrack;
@@ -489,17 +503,21 @@ export class Game {
   }
 
   private handleAction(action: string) {
+    if (action.startsWith("circuit:")) {
+      const index = CURATED_CIRCUITS.findIndex((circuit) => circuit.id === action.slice(8));
+      if (index >= 0) this.selectCircuit(index);
+      return;
+    }
     switch (action) {
       case "start-edit":
         this.setMode("edit");
         break;
       case "start-train":
-        // Always treat "Train This Track" as a fresh solve on the current layout
-        this.trackDirty = true;
         this.setMode("train");
         break;
       case "resume-train":
         this.mode = "train";
+        this.trainingPaused = false;
         this.hud.hideOverlay();
         this.hud.setMode("train");
         this.editor.setEnabled(false);
@@ -527,24 +545,17 @@ export class Game {
         this.setMode("watch");
         break;
       case "reset-track":
-        this.editor.resetToDefault(DEFAULT_CONTROL_POINTS);
-        this.applyTheme(DEFAULT_THEME);
-        this.track.setElevation(elevationForCircuit("monza"));
-        this.checkpoints = this.track.getCheckpointProgresses();
-        this.trackDirty = true;
-        this.trainer.setTrackHash(this.track.hashLayout());
-        this.trainer.champion = null;
-        this.refreshReadyState();
-        this.fitOverview();
-        this.setEditCamera();
+        this.selectCircuit(0, false);
         this.hud.showBanner("TRACK RESET");
         break;
-      case "random-track":
-      case "next-circuit": {
-        // Cycle predestined GP circuits; keep rolling until you like the layout
-        this.loadNextCircuit(true);
+      case "random-track": {
+        const offset = 1 + Math.floor(Math.random() * (CURATED_CIRCUITS.length - 1));
+        this.selectCircuit((this.circuitIndex + offset) % CURATED_CIRCUITS.length);
         break;
       }
+      case "next-circuit":
+        this.selectCircuit((this.circuitIndex + 1) % CURATED_CIRCUITS.length);
+        break;
       case "retrain-fresh":
         this.trainer.fastLearn = false;
         this.beginTraining(true);
@@ -562,9 +573,13 @@ export class Game {
   }
 
   private setEditCamera() {
-    this.chase.camera.position.set(this.overviewCenter.x, 155, this.overviewCenter.z + 12);
-    this.chase.camera.lookAt(this.overviewCenter.x, 0, this.overviewCenter.z);
-    this.chase.camera.updateProjectionMatrix();
+    const canvas = this.renderer.domElement.getBoundingClientRect();
+    const topBar = this.container.querySelector(".top-bar")?.getBoundingClientRect();
+    const actions = this.container.querySelector("#edit-coach")?.getBoundingClientRect();
+    this.editor.fitCamera(
+      Math.max(0, (topBar?.bottom ?? canvas.top) - canvas.top),
+      Math.max(0, canvas.bottom - (actions?.top ?? canvas.bottom)),
+    );
   }
 
   private refreshDriveTrack() {
@@ -580,24 +595,16 @@ export class Game {
     car.syncMesh();
   }
 
-  /** Next curated grand-prix layout → theme + optional auto-train. */
-  private loadNextCircuit(autoTrain: boolean) {
-    const layout = nextPredestinedLayout();
-    this.editor.resetToDefault(layout.points);
+  private selectCircuit(index: number, autoTrain = this.mode !== "edit") {
+    this.circuitIndex = index;
+    const layout = CURATED_CIRCUITS[index];
+    this.hud.setCircuit(layout.name);
     this.applyTheme(themeForCircuit(layout.id));
-    const elev = elevationForCircuit(layout.id) ?? proceduralElevation(layout.id.length * 97);
-    this.track.setElevation(elev);
-    this.checkpoints = this.track.getCheckpointProgresses();
-    this.trackDirty = true;
-    this.trainer.setTrackHash(this.track.hashLayout());
-    this.trainer.champion = null;
+    this.track.setElevation(elevationForCircuit(layout.id) ?? proceduralElevation(layout.seed));
+    this.editor.resetToDefault(layout.points);
     this.trainer.fastLearn = false;
     this.refreshDriveTrack();
-    this.refreshReadyState();
-    this.fitOverview();
-    this.hud.showBanner(`${layout.name.toUpperCase()} · NEXT CIRCUIT`, 2200);
-    if (autoTrain) this.beginTraining(true);
-    else if (this.mode === "edit") this.setEditCamera();
+    if (autoTrain) this.setMode("train");
   }
 
   private hasTrainedChampion(): boolean {
@@ -617,7 +624,7 @@ export class Game {
     this.hud.setMode("menu");
     this.hud.showResult(
       "Train first",
-      "Watch the swarm learn on your track. Race unlocks after a car finishes a full lap.",
+      "Watch the swarm learn. The learned driver and assisted race unlock when the saved model completes a lap on its own.",
       [
         { label: "2 · Watch Training", action: "start-train", primary: true },
         { label: "1 · Build Track", action: "start-edit" },
@@ -631,14 +638,16 @@ export class Game {
     this.trainer.setTrackHash(hash);
     this.trainer.startForCurrentTrack(this.track.controlPoints, this.track.width, hash, forceFresh);
     this.refreshDriveTrack();
-    this.trackDirty = false;
     this.mode = "train";
+    this.trainingPaused = false;
     this.hud.hideOverlay();
     this.hud.setMode("train");
     this.editor.setEnabled(false);
     this.setCanvasInteractive(false); // overview only — watch all cars
     this.buildVisualSwarm();
-    this.fitOverview();
+    this.chase.setStyle("swarm");
+    this.chase.reset();
+    this.hud.setFastLearn(this.trainer.fastLearn);
     this.refreshReadyState();
   }
 
@@ -651,7 +660,8 @@ export class Game {
     this.sensorRays.setVisible(false);
     this.chase.reset();
     this.watchCar = null;
-    this.watchBrain = null;
+    this.watchLap = null;
+    this.watchAccumulator = 0;
     this.rivalBrain = null;
     this.lightsPhase = null;
     this.lightsTimer = 0;
@@ -676,7 +686,6 @@ export class Game {
       if (mode === "edit") {
         this.setEditCamera();
         this.setCanvasInteractive(true);
-        this.hud.showBanner("DRAG ORANGE BALLS · OR RANDOM");
       }
       if (mode === "menu") {
         this.hud.setMode("menu");
@@ -686,7 +695,7 @@ export class Game {
     }
 
     if (mode === "train") {
-      this.beginTraining(this.trackDirty);
+      this.beginTraining(false);
       this.sensorRays.setVisible(true);
       this.hud.showBanner("ALL SIMULATIONS · WATCH THE SWARM");
       return;
@@ -694,13 +703,17 @@ export class Game {
 
     if (mode === "watch") {
       this.refreshDriveTrack();
-      const brain = (this.trainer.champion ?? this.trainer.loadChampionBrain())!;
-      this.watchBrain = brain.clone();
+      const brain = this.trainer.champion ?? this.trainer.loadChampionBrain();
+      if (!brain || !this.driveTrack) {
+        this.showTrainFirst();
+        return;
+      }
+      this.watchLap = new FastTrainer(this.driveTrack).startPolicyLap(brain);
       this.watchCar = new Car(0xe10600, DRIVE.maxSpeed, DRIVE.rotSpeed, DRIVE.accel);
-      this.watchCar.reset(this.track, 0);
       this.carGroup.add(this.watchCar.mesh);
+      this.syncWatchCar(this.watchCar, this.watchLap);
       this.chase.update(this.watchCar, 1);
-      this.hud.showBanner("CHAMPION");
+      this.hud.showBanner("LEARNED DRIVER · NO ASSISTS");
       return;
     }
 
@@ -716,12 +729,7 @@ export class Game {
       return;
     }
 
-    // Extra race polish so the champion hits peak pace before lights out
-    if (this.trainer.fast) {
-      this.trainer.fast.polishChampionForRace(14);
-      if (this.trainer.fast.champion) this.trainer.champion = this.trainer.fast.champion.clone();
-    }
-    this.rivalBrain = (this.trainer.champion ?? brain).clone();
+    this.rivalBrain = brain.clone();
 
     // Equal top speed — braking and racing line decide the flying lap
     this.player = new Car(
@@ -758,7 +766,17 @@ export class Game {
   private clearCars() {
     this.trainAura.clear();
     this.trainAura.setVisible(false);
-    while (this.carGroup.children.length) this.carGroup.remove(this.carGroup.children[0]);
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.carGroup.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      geometries.add(object.geometry);
+      const meshMaterials = Array.isArray(object.material) ? object.material : [object.material];
+      meshMaterials.forEach((material) => materials.add(material));
+    });
+    this.carGroup.clear();
+    geometries.forEach((geometry) => geometry.dispose());
+    materials.forEach((material) => material.dispose());
     this.visualCars = [];
     this.player = null;
     this.rival = null;
@@ -839,6 +857,7 @@ export class Game {
     this.chase.camera.aspect = w / h;
     this.chase.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.mode === "edit") this.setEditCamera();
   }
 
   private tick = () => {
@@ -847,15 +866,15 @@ export class Game {
     const dt = Math.min((now - this.lastFrameMs) / 1000, 0.05);
     this.lastFrameMs = now;
     this.anim += dt;
-    // Race clock starts after green — don't count the light sequence
-    if (!(this.mode === "race" && this.lightsPhase)) this.sessionTime += dt;
+    const timedRace = this.mode === "race" && !this.lightsPhase && !this.finished;
+    const activeTraining = this.mode === "train" && !this.trainingPaused;
+    if (timedRace || activeTraining) this.sessionTime += dt;
     this.frameCount += 1;
 
     this.sparks.update(dt);
     if (this.impactHudCooldown > 0) this.impactHudCooldown -= dt;
 
     if (this.mode === "edit") {
-      this.setEditCamera();
       this.editor.updateVisuals(this.anim);
     } else if (this.mode === "menu") {
       const r = 100;
@@ -868,7 +887,8 @@ export class Game {
       this.chase.camera.lookAt(this.overviewCenter);
     } else if (this.mode === "train") {
       this.updateTraining(dt);
-      this.fitOverviewSoft();
+      const leader = this.visualCars[this.trainer.fast?.leaderIndex ?? 0];
+      if (leader) this.chase.update(leader, dt);
     } else if (this.mode === "watch") {
       this.updateWatch(dt);
     } else if (this.mode === "race") {
@@ -876,22 +896,11 @@ export class Game {
     }
 
     this.updateHud();
-    this.renderer.render(this.scene, this.chase.camera);
+    this.renderer.render(this.scene, this.mode === "edit" ? this.editor.camera : this.chase.camera);
   };
 
-  private fitOverviewSoft() {
-    // High wide orbit so every simulation car stays in frame on large GPs
-    const r = 168;
-    const t = this.anim * 0.06;
-    this.chase.camera.position.set(
-      this.overviewCenter.x + Math.cos(t) * r * 0.42,
-      98,
-      this.overviewCenter.z + Math.sin(t) * r * 0.42,
-    );
-    this.chase.camera.lookAt(this.overviewCenter);
-  }
-
   private updateTraining(dt: number) {
+    if (this.trainingPaused) return;
     // Adaptive sim steps — Fast Learn multiplies throughput so the bar moves honestly faster
     const frameMs = dt * 1000;
     let steps = frameMs > 28 ? 1 : frameMs > 20 ? 2 : 3;
@@ -899,17 +908,16 @@ export class Game {
     const result = this.trainer.liveStep(Math.max(1, steps));
     this.syncVisualFromFast();
 
-    if (result.justLapped) {
+    if (result.justValidated) {
+      this.trainingPaused = true;
       this.refreshReadyState();
-      this.hud.showBanner(`LAP DONE · RACE UNLOCKED`, 2200);
-      // Progression: bar full → Race is the next step (explicit CTA)
       this.hud.showResult(
-        "Champion ready",
-        "A bot finished a lap on your track. Race unlocks now — take the wheel or keep watching the swarm.",
+        "Learned driver ready",
+        `The saved model completed an unassisted lap in ${this.trainer.bestLapTime!.toFixed(2)} s of simulation time.`,
         [
-          { label: "3 · Race Champion", action: "start-race", primary: true },
-          { label: "Keep Watching Sims", action: "resume-train" },
-          { label: "Watch Champ", action: "watch-champ" },
+          { label: "Watch learned driver", action: "watch-champ", primary: true },
+          { label: "Assisted race", action: "start-race" },
+          { label: "Keep training", action: "resume-train" },
         ],
       );
     } else if (result.generationDone) {
@@ -921,28 +929,43 @@ export class Game {
   }
 
   private updateWatch(dt: number) {
-    if (!this.watchCar || !this.watchBrain) return;
-    if (!this.watchCar.alive) {
-      this.watchCar.alive = true;
-      this.watchCar.setGhost(false);
+    const car = this.watchCar;
+    const lap = this.watchLap;
+    if (!car || !lap || lap.done) return;
+    this.watchAccumulator += dt;
+    while (this.watchAccumulator >= POLICY_STEP_SECONDS && !lap.done) {
+      lap.step();
+      this.watchAccumulator -= POLICY_STEP_SECONDS;
     }
-    driveWithFastBrain(this.watchCar, this.watchBrain, this.track, dt, this.driveTrack, {
-      aggression: 0.7,
-      keepGoing: true,
-    });
-    this.syncCarToTrack(this.watchCar);
-    this.watchCar.tickCrash(dt);
-    this.watchCar.updateRaceProgress(
-      this.track,
-      this.checkpoints,
-      Math.floor(this.sessionTime * 60),
-      false,
-      true,
-    );
-    if (this.watchCar.lapCount >= 1) {
-      this.watchCar.reset(this.track, 0);
+    this.sessionTime = lap.state.framesAlive * POLICY_STEP_SECONDS;
+    this.syncWatchCar(car, lap);
+    this.chase.update(car, dt);
+    if (lap.done) {
+      const time = lap.lapTime;
+      this.finished = true;
+      this.hud.showResult(
+        time === null ? "Lap incomplete" : `${time.toFixed(2)} s`,
+        time === null ? "The learned driver didn’t complete this attempt." : "Completed by the saved model using its own controls.",
+        [
+          { label: "Watch again", action: "watch-champ", primary: true },
+          { label: "Assisted race", action: "start-race" },
+          { label: "Menu", action: "back-menu" },
+        ],
+      );
     }
-    this.chase.update(this.watchCar, dt);
+  }
+
+  private syncWatchCar(car: Car, lap: PolicyLap) {
+    const state = lap.state;
+    car.position.x = state.x;
+    car.position.z = state.z;
+    car.yaw = state.yaw;
+    car.speed = state.speed;
+    car.alive = state.alive;
+    car.lapCount = state.laps;
+    car.lastProgress = state.progress;
+    car.setGhost(!state.alive);
+    this.syncCarToTrack(car);
   }
 
   private updateRace(dt: number) {
@@ -1072,7 +1095,7 @@ export class Game {
         this.rival.alive = true;
         this.rival.setGhost(false);
       }
-      driveWithFastBrain(this.rival, this.rivalBrain, this.track, dt, this.driveTrack, {
+      driveAssisted(this.rival, this.rivalBrain, this.track, dt, this.driveTrack, {
         aggression: 0.88,
         keepGoing: true,
       });
@@ -1099,7 +1122,7 @@ export class Game {
         playerWins ? "P1" : "P2",
         playerWins
           ? `You took the flying lap in ${this.sessionTime.toFixed(1)}s.`
-          : `The ML bot took the lap in ${this.sessionTime.toFixed(1)}s. Retrain or reshape the circuit.`,
+          : `The assisted opponent took the lap in ${this.sessionTime.toFixed(1)}s.`,
         [
           { label: "Rematch", action: "retry-race", primary: true },
           { label: "Train AI", action: "start-train" },
@@ -1110,56 +1133,34 @@ export class Game {
   }
 
   private updateHud() {
-    let alive = 0;
-    let lap = 0;
-    let speed = 0;
-    const gen = this.trainer.generation;
-    let best = this.trainer.bestScore;
-
-    let progress = 0;
-    let lessons = 0;
-
-    if (this.mode === "train") {
-      alive = this.trainer.getAliveCount();
-      const agents = this.trainer.fast?.agents;
-      const lead = agents?.[this.trainer.fast!.leaderIndex];
-      lap = lead?.laps ?? 0;
-      speed = lead?.speed ?? 0;
-      // Honest readiness meter — only hits 100% when Race is actually unlocked
-      progress = this.trainer.trainingProgress();
-      if (this.hasTrainedChampion()) progress = 1;
-      lessons = lead?.brain.crashBook.lessons.length ?? this.trainer.champion?.crashBook.lessons.length ?? 0;
-      if (agents?.length) {
-        best = Math.max(best, ...agents.map((a) => a.score));
-        lessons = Math.max(lessons, ...agents.map((a) => a.brain.crashBook.lessons.length));
-      }
-    } else if (this.mode === "watch" && this.watchCar) {
-      alive = this.watchCar.alive ? 1 : 0;
-      lap = this.watchCar.lapCount;
-      speed = this.watchCar.speed;
-      lessons = this.watchBrain?.crashBook.lessons.length ?? 0;
-    } else if (this.mode === "race" && this.player) {
-      alive = this.player.alive ? 1 : 0;
-      lap = this.player.lapCount;
-      speed = this.player.speed;
-      best = Math.max(best, this.player.score, this.rival?.score ?? 0);
-      lessons = this.rivalBrain?.crashBook.lessons.length ?? 0;
-    }
+    const training = this.mode === "train";
+    const trainer = this.trainer.fast;
+    const agents = training ? trainer?.agents : undefined;
+    const lead = agents?.[trainer?.leaderIndex ?? 0];
+    const drivingCar = this.mode === "race" ? this.player : this.watchCar;
+    const displayedScore = agents?.length
+      ? Math.max(this.trainer.bestScore, ...agents.map((agent) => agent.score))
+      : this.trainer.bestScore;
+    const crashLessons = agents?.length
+      ? Math.max(...agents.map((agent) => agent.brain.crashBook.lessons.length))
+      : 0;
 
     this.hud.updateStats({
-      generation: gen,
-      bestScore: Math.round(best * 10) / 10,
-      alive,
-      lap,
+      generation: this.trainer.generation,
+      bestScore: Math.round(displayedScore * 10) / 10,
+      bestLap: this.trainer.bestLapTime,
+      validationProgress: training ? this.trainer.validationProgress : null,
+      alive: training ? this.trainer.getAliveCount() : 0,
+      lap: drivingCar?.lapCount ?? 0,
       timeSec: this.sessionTime,
-      speed,
+      speed: drivingCar?.speed ?? lead?.speed ?? 0,
       mode: this.mode,
-      maxSpeed: this.player?.maxSpeed ?? this.watchCar?.maxSpeed ?? RACE_DRIVE.maxSpeed,
-      throttle: this.player?.throttleInput ?? 0,
-      brake: this.player?.brakeInput ?? 0,
-      steer: this.player?.steerInput ?? 0,
-      progress,
-      lessons,
+      maxSpeed: drivingCar?.maxSpeed ?? RACE_DRIVE.maxSpeed,
+      throttle: this.watchLap?.state.lastThrottle ?? drivingCar?.throttleInput ?? 0,
+      brake: this.watchLap?.state.lastBrake ?? drivingCar?.brakeInput ?? 0,
+      steer: this.watchLap?.state.lastSteer ?? drivingCar?.steerInput ?? 0,
+      progress: training ? this.trainer.trainingProgress() : undefined,
+      lessons: crashLessons,
     });
   }
 }

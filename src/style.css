@@ -39,6 +39,9 @@ body,
   display: grid;
   place-content: center;
   gap: 0.45rem;
+  padding: 1rem;
+  justify-items: center;
+  text-align: center;
   font-family: var(--font-display);
   font-size: clamp(2rem, 6vw, 3rem);
   letter-spacing: 0.06em;
@@ -58,6 +61,17 @@ body,
   letter-spacing: 0.04em;
   text-transform: none;
   color: var(--muted);
+}
+
+.boot button {
+  margin-top: 0.5rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  background: var(--red);
+  color: var(--white);
+  font: 600 0.85rem var(--font-body);
+  cursor: pointer;
 }
 
 canvas {
@@ -83,11 +97,8 @@ canvas {
   z-index: 100;
 }
 
-#ui .top-bar,
-#ui .top-controls,
 #ui button,
 #ui .mode-bar,
-#ui .flow-steps,
 #ui .overlay.visible,
 #ui .overlay.visible .overlay-card,
 #ui .overlay.visible .overlay-actions,
@@ -122,11 +133,11 @@ canvas {
   top: 0;
   left: 0;
   right: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1.1rem 1.25rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.55rem 1rem;
+  padding: 1rem 1.25rem;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.78), transparent 85%);
   z-index: 12;
   pointer-events: none;
@@ -145,12 +156,38 @@ canvas {
   min-width: 0;
 }
 
+.brand-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.circuit-name {
+  color: var(--white);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .top-telemetry {
-  margin-top: 0.55rem;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(3.2rem, 1fr));
-  gap: 0.3rem;
-  max-width: 22rem;
+  margin-top: 0.45rem;
+  max-width: 33rem;
+}
+
+#ui[data-mode="menu"] .top-bar,
+#ui[data-mode="menu"] .cockpit,
+.mode-edit .top-telemetry,
+.mode-edit .cockpit,
+.mode-race .train-stat,
+.mode-race .validated-stat,
+.mode-watch .train-stat,
+.mode-train .drive-stat {
+  display: none;
+}
+
+.mode-race .top-telemetry,
+.mode-watch .top-telemetry {
+  width: max-content;
 }
 
 .brand-mark {
@@ -175,36 +212,6 @@ canvas {
   gap: 0.3rem;
   justify-content: flex-end;
   max-width: 28rem;
-}
-
-.flow-steps {
-  display: flex;
-  gap: 0.55rem;
-  font-family: var(--font-body);
-  font-size: 0.72rem;
-  letter-spacing: 0.02em;
-  text-transform: none;
-  color: var(--muted);
-}
-
-.flow-steps .step {
-  padding: 0.28rem 0.55rem;
-  border: 1px solid transparent;
-  border-radius: 2px;
-  opacity: 0.55;
-}
-
-.flow-steps .step.done {
-  opacity: 0.9;
-  color: var(--white);
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.flow-steps .step.go {
-  opacity: 1;
-  color: var(--white);
-  border-color: rgba(208, 10, 0, 0.5);
-  background: rgba(208, 10, 0, 0.16);
 }
 
 .mode-bar {
@@ -262,86 +269,52 @@ canvas {
 .edit-coach {
   position: absolute;
   left: 50%;
-  top: 5.8rem;
+  bottom: 0.75rem;
   transform: translateX(-50%);
-  width: min(420px, calc(100vw - 2rem));
+  width: min(30rem, calc(100% - 1.5rem));
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  border-top: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
   backdrop-filter: blur(10px);
-  padding: 1rem 1.1rem 1.05rem;
-  z-index: 220;
-  isolation: isolate;
+  padding: 0.55rem 0.65rem;
+  z-index: 20;
 }
 
 .edit-coach.hidden {
   display: none;
 }
 
-.edit-coach-title {
-  font-family: var(--font-display);
-  font-size: 0.72rem;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--amber);
-  margin-bottom: 0.55rem;
-}
-
-.edit-coach ol {
-  margin: 0 0 0.85rem 1.1rem;
-  display: grid;
-  gap: 0.3rem;
-  color: var(--muted);
-  font-size: 0.98rem;
-  line-height: 1.35;
-}
-
-.edit-coach strong {
+.edit-coach p {
+  margin-bottom: 0.45rem;
   color: var(--white);
-  font-weight: 600;
+  font-size: 0.78rem;
+  text-align: center;
 }
 
 .edit-coach-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.5rem;
-}
-
-.edit-coach-actions > .action-btn {
-  min-height: 3rem;
-  width: 100%;
-  font-size: 0.75rem;
-  letter-spacing: 0.12em;
+  display: grid;
+  gap: 0.35rem;
 }
 
 .edit-coach-secondary {
-  display: flex;
-  gap: 0.45rem;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.3rem;
 }
 
-.edit-coach-secondary .action-btn {
-  flex: 1;
-  min-height: 2.5rem;
-}
-
-
-.mode-edit .cockpit-hint {
-  opacity: 0.9;
+.edit-coach-actions .action-btn {
+  min-height: 2.4rem;
+  padding-inline: 0.25rem;
 }
 
 .learn-meter {
-  position: absolute;
-  left: 0.75rem;
-  top: 7.2rem;
-  bottom: auto;
-  transform: none;
-  width: min(280px, calc(100vw - 2rem));
+  grid-column: 1;
+  width: min(100%, 22rem);
   background: var(--panel);
   border: 1px solid var(--panel-border);
+  border-radius: 4px;
   backdrop-filter: blur(10px);
-  padding: 0.55rem 0.75rem 0.7rem;
-  z-index: 6;
+  padding: 0.55rem 0.75rem 0.65rem;
 }
 
 .learn-meter.hidden,
@@ -352,8 +325,9 @@ canvas {
 .learn-meter-top {
   display: flex;
   justify-content: space-between;
+  gap: 0.6rem;
   font-family: var(--font-display);
-  font-size: 0.58rem;
+  font-size: 0.7rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
@@ -373,7 +347,7 @@ canvas {
   transition: width 0.12s linear;
 }
 
-/* Bottom strip — slim help / touch only; race mode hides the rail */
+/* Training help */
 .cockpit {
   position: absolute;
   left: 0.75rem;
@@ -412,7 +386,7 @@ canvas {
 
 .cockpit-telemetry {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.35rem;
 }
 
@@ -555,10 +529,13 @@ canvas {
 }
 
 @media (max-width: 900px) {
-  .top-bar { flex-direction: column; align-items: stretch; }
+  .top-bar { grid-template-columns: minmax(0, 1fr); padding: 0.7rem 0.75rem; }
   .top-controls { align-items: stretch; }
-  .top-actions { justify-content: stretch; }
-  .wheel-btn { flex: 1 1 auto; }
+  .top-actions { max-width: none; justify-content: flex-start; }
+  .mode-bar { justify-content: flex-start; }
+  .learn-meter { width: 100%; }
+  .mode-edit .top-bar { grid-template-columns: auto auto; }
+
 }
 
 .overlay {
@@ -591,6 +568,8 @@ canvas {
 
 .overlay-card {
   width: min(520px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
   background: rgba(8, 10, 16, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.1);
   padding: 2rem 1.6rem;
@@ -656,6 +635,22 @@ canvas {
   font-size: 0.85rem;
   letter-spacing: 0.14em;
   box-shadow: 0 0 0 1px rgba(225, 6, 0, 0.35), 0 12px 28px rgba(225, 6, 0, 0.22);
+}
+
+.circuit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.circuit-grid .action-btn {
+  min-height: 2.75rem;
+}
+
+#ui button:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 3px;
 }
 
 .action-btn.primary {
@@ -868,59 +863,24 @@ canvas {
   text-transform: uppercase;
 }
 
-.wheel-flags {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  align-items: flex-end;
+.steer-track {
+  position: relative;
 }
 
-.tc-lamp,
-.flag-lamp {
-  font-family: var(--font-body);
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  padding: 0.2rem 0.4rem;
-  border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: var(--muted);
-  opacity: 0.5;
-  min-width: 2.6rem;
-  text-align: center;
+.steer-track::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  height: 100%;
+  background: var(--white);
 }
 
-.tc-lamp.active,
-.flag-lamp.active {
-  opacity: 1;
-  color: #0b1020;
+.steer-fill {
+  position: absolute;
+  height: 100%;
+  background: var(--amber);
 }
-
-.tc-lamp.active {
-  background: #e8a54b;
-  border-color: #e8a54b;
-}
-
-#drs-lamp.active {
-  background: #6ecf8e;
-  border-color: #6ecf8e;
-}
-
-#ers-lamp.active {
-  background: #7eb6ff;
-  border-color: #7eb6ff;
-}
-
-.wheel-meta {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--font-display);
-  font-size: 0.72rem;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-}
-
-#wheel-delta.neg { color: #6ecf8e; }
 
 .fpv-hud .cockpit { display: none; }
 
@@ -968,42 +928,36 @@ canvas {
   100% { opacity: 0; }
 }
 
-.mode-race .learn-meter {
-  top: 7.2rem;
-}
-
 .race-banner {
-  position: absolute;
-  top: 5.2rem;
-  left: 50%;
-  z-index: 120;
-  transform: translateX(-50%) translateY(-6px);
-  max-width: min(92vw, 40rem);
-  padding: 0.55rem 1.1rem;
+  display: none;
+  grid-column: 1 / -1;
+  justify-self: center;
+  max-width: min(100%, 36rem);
+  padding: 0.45rem 0.8rem;
   border-radius: 4px;
-  background: rgba(8, 10, 16, 0.82);
+  background: rgba(8, 10, 16, 0.86);
   border: 1px solid rgba(225, 6, 0, 0.45);
   font-family: var(--font-display);
-  font-size: clamp(0.85rem, 2.4vw, 1.15rem);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.9rem;
+  letter-spacing: 0.08em;
   text-align: center;
   color: var(--white);
-  text-shadow: 0 0 24px var(--red-glow);
-  opacity: 0;
-  transition: opacity 0.25s ease, transform 0.25s ease;
-  pointer-events: none;
 }
 
 .race-banner.show {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
+  display: block;
+}
+
+@media (max-width: 900px) {
+  .race-banner {
+    justify-self: start;
+  }
 }
 
 /* F1 start lights — red → yellow → green */
 .start-lights {
   position: absolute;
-  top: 18%;
+  top: 36%;
   left: 50%;
   transform: translateX(-50%) translateY(-8px);
   z-index: 240;
@@ -1083,29 +1037,40 @@ canvas {
   color: #6dffb0;
 }
 
-@media (max-width: 760px) {
-  .top-bar {
-    flex-direction: column;
-    align-items: stretch;
+.race-controls-hint {
+  width: min(17rem, 86vw);
+  background: rgba(8, 10, 16, 0.9);
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+@media (max-width: 540px) {
+  .mode-bar button {
+    padding-inline: 0.6rem;
   }
 
-  .top-controls,
-  .mode-bar {
-    align-items: stretch;
-    justify-content: flex-start;
+  .mode-edit .top-bar {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-
-  .edit-coach {
-    top: auto;
-    bottom: 8.5rem;
-    left: 1rem;
-    right: 1rem;
-    transform: none;
-    width: auto;
+  .mode-edit .top-controls {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.35rem;
   }
 
-  .learn-meter {
-    bottom: 10.5rem;
+  .mode-edit .top-controls .top-actions {
+    align-self: center;
+  }
+
+  .mode-watch .wheel-grip.left {
+    display: none;
+  }
+
+  .learn-meter-top {
+    letter-spacing: 0.05em;
   }
 }

@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import type { Car } from "../car/Car";
 
-export type CameraStyle = "chase" | "cockpit";
+export type CameraStyle = "chase" | "cockpit" | "swarm";
 
 export class ChaseCamera {
   camera: THREE.PerspectiveCamera;
   style: CameraStyle = "chase";
   private chaseOffset = new THREE.Vector3(0, 4.6, -10.2);
   private chaseLook = new THREE.Vector3(0, 1.1, 8.5);
+  private swarmOffset = new THREE.Vector3(0, 16, -19);
+  private swarmLook = new THREE.Vector3(0, 0.6, 7);
   /** Low hood / halo cam — first-person-ish over the nose */
   private cockpitOffset = new THREE.Vector3(0, 1.45, 0.9);
   private cockpitLook = new THREE.Vector3(0, 0.9, 16);
@@ -39,17 +41,19 @@ export class ChaseCamera {
 
   update(car: Car, dt: number) {
     const quat = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(-car.pitch, car.yaw, 0, "YXZ"),
+      new THREE.Euler(this.style === "swarm" ? 0 : -car.pitch, car.yaw, 0, "YXZ"),
     );
-    const idealOffset = this.style === "cockpit" ? this.cockpitOffset : this.chaseOffset;
-    const idealLook = this.style === "cockpit" ? this.cockpitLook : this.chaseLook;
+    const idealOffset = this.style === "swarm" ? this.swarmOffset
+      : this.style === "cockpit" ? this.cockpitOffset : this.chaseOffset;
+    const idealLook = this.style === "swarm" ? this.swarmLook
+      : this.style === "cockpit" ? this.cockpitLook : this.chaseLook;
     const offset = idealOffset.clone().applyQuaternion(quat).add(car.position);
     const look = idealLook.clone().applyQuaternion(quat).add(car.position);
 
     if (this.style === "chase") {
       const speedPull = Math.min(Math.abs(car.speed) * 0.1, 3.5);
       offset.add(new THREE.Vector3(0, 0, -1).applyQuaternion(quat).multiplyScalar(speedPull));
-    } else {
+    } else if (this.style === "cockpit") {
       // Slight speed FOV feel via height bob
       offset.y += Math.min(Math.abs(car.speed) * 0.004, 0.25);
     }
@@ -59,7 +63,8 @@ export class ChaseCamera {
       this.currentLook.copy(look);
       this.initialized = true;
     } else {
-      const follow = 1 - Math.exp((this.style === "cockpit" ? -14 : -9) * dt);
+      const rate = this.style === "cockpit" ? 14 : this.style === "swarm" ? 5 : 9;
+      const follow = 1 - Math.exp(-rate * dt);
       this.currentPos.lerp(offset, follow);
       this.currentLook.lerp(look, follow);
     }

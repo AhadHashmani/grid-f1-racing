@@ -52,8 +52,8 @@ export type DriveStyle = {
   keepGoing?: boolean;
 };
 
-/** Drive a visual Car with a FastBrain — prefer FastTrack sensing (same as training). */
-export function driveWithFastBrain(
+/** Blend learned controls with pursuit for the faster, assisted race. */
+export function driveAssisted(
   car: Car,
   brain: FastBrain,
   track: Track,
@@ -164,7 +164,7 @@ export function driveWithFastBrain(
     out[1] *= 0.25;
   }
 
-  // Blend NN with pure-pursuit + soft recenter so race/watch survive custom layouts
+  // Blend NN with pure pursuit and soft recentering for custom layouts.
   if (fastTrack) {
     const absLat = Math.abs(latN);
     if (absLat > 0.14) {

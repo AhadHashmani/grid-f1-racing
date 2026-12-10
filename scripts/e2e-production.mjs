@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { launchTestBrowser, useLocalFonts } from "./browser-test.mjs";
+import { preview } from "vite";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const browser = await launchTestBrowser();
+
+async function withProductionPage(base, viewport, check) {
+  const server = await preview({ root, base, preview: { host: "127.0.0.1", port: 0 } });
+  let page;
+  const failures = [];
+  try {
+    page = await browser.newPage({ viewport });
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    page.on("pageerror", (error) => failures.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") failures.push(message.text());
+    });
+    page.on("response", (response) => {
+      if (response.url().startsWith(origin) && response.status() >= 400) {
+        failures.push(`${response.status()} ${response.url()}`);
+      }
+    });
+    await useLocalFonts(page);
+    await page.goto(`${origin}${base}`);
+    await page.getByRole("heading", { name: "GRID", exact: true }).waitFor();
+    const canvas = page.locator("#app canvas");
+    await canvas.waitFor();
+    const faviconURL = await page.locator('link[rel="icon"]').evaluate((element) => element.href);
+    assert.equal(new URL(faviconURL).pathname, `${base}favicon.svg`);
+    const favicon = await page.request.get(faviconURL);
+    assert.equal(favicon.status(), 200);
+    assert.match(await favicon.text(), /<svg\b/);
+    await check(page);
+    assert.deepEqual(failures, [], `browser errors at ${base}`);
+    console.log(`OK  production build at ${base} (${viewport.width}×${viewport.height})`);
+  } catch (error) {
+    if (failures.length) console.error(failures.join("\n"));
+    throw error;
+  } finally {
+    await page?.close();
+    await server.close();
+  }
+}
+
+try {
+  await withProductionPage("/", { width: 1280, height: 800 }, async (page) => {
+    await page.getByRole("button", { name: "Watch the cars learn", exact: true }).waitFor();
+  });
+
+  await withProductionPage("/grid-f1-racing/", { width: 320, height: 740 }, async (page) => {
+    await page.getByRole("button", { name: "Shape the track", exact: true }).click();
+    const actions = page.locator(".edit-coach button");
+    assert.ok(await actions.count() > 0, "the editor actions are present");
+    for (const action of await actions.all()) {
+      const bounds = await action.boundingBox();
+      assert.ok(bounds, "the editor action is visible");
+      const fits = bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.y >= 0 && bounds.y + bounds.height <= 740;
+      assert.ok(fits, `${await action.innerText()} fits on screen`);
+    }
+    const circuit = page.locator("#active-circuit");
+    await circuit.waitFor();
+    const firstCircuit = await circuit.innerText();
+    assert.ok(firstCircuit.trim(), "the current circuit is named in Build");
+    await page.locator("#btn-edit-random").click();
+    await page.locator(".mode-edit").waitFor();
+    const nextCircuit = await circuit.innerText();
+    assert.notEqual(nextCircuit, firstCircuit, "Random changes circuit without leaving Build");
+    await page.locator("#btn-edit-train").click();
+    await page.locator(".mode-train").waitFor();
+    assert.equal(await circuit.innerText(), nextCircuit, "Training keeps the selected circuit visible");
+
+    const meter = await page.locator("#learn-meter").boundingBox();
+    const actionsBar = await page.locator("#cockpit-actions").boundingBox();
+    assert.ok(meter && actionsBar, "the progress and actions are visible");
+    assert.ok(meter.height < 120, `the progress panel is ${meter.height}px tall`);
+    assert.ok(meter.y >= actionsBar.y + actionsBar.height, "the progress panel clears the action buttons");
+  });
+} finally {
+  await browser.close();
+}

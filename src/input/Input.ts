@@ -7,6 +7,10 @@ export class Input {
 
   constructor() {
     window.addEventListener("keydown", (e) => {
+      if (e.target instanceof HTMLElement) {
+        if (e.target.closest("input, select, textarea, [contenteditable]")) return;
+        if (e.code === "Space" && e.target.closest("button")) return;
+      }
       this.keys.add(e.code);
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
         e.preventDefault();
@@ -15,7 +19,10 @@ export class Input {
     window.addEventListener("keyup", (e) => {
       this.keys.delete(e.code);
     });
-    window.addEventListener("blur", () => this.keys.clear());
+    window.addEventListener("blur", () => {
+      this.keys.clear();
+      this.clearTouch();
+    });
   }
 
   setTouch(control: "forward" | "left" | "right" | "brake", down: boolean) {
