@@ -15,7 +15,8 @@ export class ChaseCamera {
   private currentLook = new THREE.Vector3();
   private initialized = false;
   private shake = 0;
-  private chaseHeight = 0;
+  private chaseHeight = 4.25;
+  private floorHeight = 0;
   private chaseAim = 0;
   private chaseDistance = 9;
   private reducedMotion = false;
@@ -42,9 +43,9 @@ export class ChaseCamera {
     if (!this.reducedMotion) this.shake = Math.min(1.4, this.shake + amount);
   }
 
-  update(car: Car, dt: number) {
+  update(car: Car, dt: number, floorAt?: (x: number, z: number) => number) {
     if (this.style === "chase") {
-      this.updateChase(car, dt);
+      this.updateChase(car, dt, floorAt);
       return;
     }
 
@@ -60,15 +61,14 @@ export class ChaseCamera {
       offset.y += Math.min(Math.abs(car.speed) * 0.004, 0.25);
     }
 
-    if (!this.initialized) {
+    if (!this.initialized || this.style === "cockpit") {
       this.currentPos.copy(offset);
       this.currentLook.copy(look);
       this.initialized = true;
     } else {
-      const rate = this.style === "cockpit" ? 14 : 5;
-      const follow = 1 - Math.exp(-rate * dt);
-      this.currentPos.lerp(offset, follow);
-      this.currentLook.lerp(look, follow);
+      const follow = 1 - Math.exp(-3 * dt);
+      this.currentPos.addScaledVector(offset.sub(this.currentPos).clampLength(0, 30), follow);
+      this.currentLook.addScaledVector(look.sub(this.currentLook).clampLength(0, 30), follow);
     }
 
     if (this.shake > 0) {
@@ -80,30 +80,43 @@ export class ChaseCamera {
     }
 
     this.camera.position.copy(this.currentPos);
+    if (floorAt && this.style === "swarm") {
+      this.camera.position.y = Math.max(this.camera.position.y, floorAt(this.currentPos.x, this.currentPos.z) + 3);
+    }
     this.camera.lookAt(this.currentLook);
   }
 
-  private updateChase(car: Car, dt: number) {
+  private updateChase(car: Car, dt: number, floorAt?: (x: number, z: number) => number) {
     const portrait = this.camera.aspect < 0.9;
-    const distance = (portrait ? 10 : 8.5) + (this.reducedMotion ? 0 : Math.min(car.speed * 0.08, 1.6));
-    const height = car.position.y + (portrait ? 5.2 : 4.25);
-    const aim = car.position.y + 1 + (this.reducedMotion ? 0 : THREE.MathUtils.clamp(car.pitch, -0.28, 0.28) * 4);
+    const distance = (portrait ? 10 : 8.5) + (this.reducedMotion ? 0 : Math.min(car.speed * 0.055, 1.6));
+    const height = portrait ? 5.2 : 4.25;
+    const aim = 1 + (this.reducedMotion ? 0 : THREE.MathUtils.clamp(car.pitch, -0.32, 0.32) * 3);
     const follow = this.initialized ? 1 - Math.exp(-10 * dt) : 1;
     this.chaseDistance = THREE.MathUtils.lerp(this.chaseDistance, distance, follow);
-    this.chaseHeight = Math.max(car.position.y + 2.9, THREE.MathUtils.lerp(this.chaseHeight, height, follow));
+    this.chaseHeight = THREE.MathUtils.lerp(this.chaseHeight, height, follow);
     this.chaseAim = THREE.MathUtils.lerp(this.chaseAim, aim, follow);
-    this.initialized = true;
     this.shake = Math.max(0, this.shake - dt * 2.8);
 
-    // Only height and distance lag. A world-space lerp would cut the corner and drift sideways.
     const x = Math.sin(car.yaw);
     const z = Math.cos(car.yaw);
-    this.camera.position.set(
-      car.position.x - x * this.chaseDistance,
-      this.chaseHeight + Math.sin(this.shake * 28) * this.shake * 0.12,
-      car.position.z - z * this.chaseDistance,
-    );
-    this.camera.lookAt(car.position.x + x * 5, this.chaseAim, car.position.z + z * 5);
+    const cameraX = car.position.x - x * this.chaseDistance;
+    const cameraZ = car.position.z - z * this.chaseDistance;
+    const targetY = car.position.y + 1.1;
+    let clearance = car.position.y + this.chaseHeight;
+    if (floorAt) {
+      clearance = Math.max(clearance, floorAt(cameraX, cameraZ) + 1.7);
+      // Raise the camera above the hill along the sight line as well as under the lens.
+      for (const fraction of [0.25, 0.5, 0.75]) {
+        const floor = floorAt(car.position.x - x * this.chaseDistance * fraction,
+          car.position.z - z * this.chaseDistance * fraction);
+        clearance = Math.max(clearance, targetY + (floor + 0.15 - targetY) / fraction);
+      }
+    }
+    this.floorHeight = Math.max(clearance, THREE.MathUtils.lerp(this.floorHeight, clearance,
+      this.initialized ? 1 - Math.exp(-4.5 * dt) : 1));
+    this.initialized = true;
+    this.camera.position.set(cameraX, this.floorHeight + Math.sin(this.shake * 28) * this.shake * 0.12, cameraZ);
+    this.camera.lookAt(car.position.x + x * 4, car.position.y + this.chaseAim, car.position.z + z * 4);
   }
 
   setOrbitOverview(center: THREE.Vector3, radius = 95, height = 78) {

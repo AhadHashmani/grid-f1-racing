@@ -1,7 +1,7 @@
 import { DRIVE } from "../sim/driveParams";
 import type { AgentState, FastTrainer } from "../sim/FastTrainer";
 
-const featureNames = ["Speed", "Lateral offset", "Alignment", "Turn ahead", "Left/right bias"];
+const featureNames = ["Speed", "Lateral offset", "Alignment", "Turn ahead", "Left/right bias", "Line bearing", "Corner speed"];
 const actionNames = ["Throttle", "Steering", "Brake"];
 const phases = {
   swarm: "Evolving the swarm",
@@ -16,6 +16,7 @@ export class TrainingLab {
   private readonly features: HTMLElement[];
   private readonly commands: HTMLElement[];
   private readonly status: HTMLElement;
+  private readonly metrics: HTMLElement[];
   private readonly focus: HTMLElement;
   private readonly toggle: HTMLButtonElement;
 
@@ -28,6 +29,11 @@ export class TrainingLab {
         <summary>Learning lab</summary>
         <div class="lab-content">
           <div class="lab-state"></div>
+          <dl class="lab-metrics">
+            <div><dt>Coach examples</dt><dd id="lab-examples">0</dd></div>
+            <div><dt>Clean-lap tries</dt><dd id="lab-attempts">0</dd></div>
+            <div><dt>Coach error</dt><dd id="lab-error" title="Running average difference between the coach’s actions and the network outputs. Lower means a closer match.">—</dd></div>
+          </dl>
           <div class="lab-focus">
             <span id="lab-focus-label">Learner</span>
             <button type="button" class="wheel-btn" data-action="lab-focus">Watch a coach</button>
@@ -49,6 +55,7 @@ export class TrainingLab {
     this.features = [...this.node.querySelectorAll<HTMLElement>(".lab-features b")];
     this.commands = [...this.node.querySelectorAll<HTMLElement>(".lab-controls td")];
     this.status = this.node.querySelector(".lab-state")!;
+    this.metrics = [...this.node.querySelectorAll<HTMLElement>(".lab-metrics dd")];
     this.focus = this.node.querySelector("#lab-focus-label")!;
     this.toggle = this.node.querySelector("button")!;
   }
@@ -59,7 +66,10 @@ export class TrainingLab {
 
   update(trainer: FastTrainer, agent: AgentState, index: number, watchCoach: boolean) {
     const live = agent.telemetry;
-    this.status.textContent = phases[trainer.learningPhase];
+    this.status.textContent = trainer.champion ? "Saved model qualified on a clean lap" : phases[trainer.learningPhase];
+    const metrics = [trainer.imitationSamples.toLocaleString(), String(trainer.qualificationAttempts),
+      trainer.trainingError === null ? "—" : trainer.trainingError.toFixed(3)];
+    this.metrics.forEach((cell, i) => { if (cell.textContent !== metrics[i]) cell.textContent = metrics[i]; });
     const coach = agent.coach ? "Coach drives" : live.coachBlend > 0 ?
       `Coach blend ${Math.round(live.coachBlend * 100)}%` : "Network leads";
     this.focus.textContent = `${agent.coach ? "Coach" : "Learner"} ${index + 1} · ${coach}`;

@@ -1,16 +1,16 @@
 /** Continuous-drive parameters for training and the learned driver's timed replay. */
 export const DRIVE = {
-  accel: 18,
-  maxSpeed: 20,
+  accel: 21,
+  maxSpeed: 26,
   /** Cap yaw rate so full steer can't carve mini doughnuts. */
   rotSpeed: 2.05,
   brakeThresh: 0.55,
   throttleThresh: 0.45,
   brakeMult: 1.55,
   drag: 0.08,
-  minThrottle: 0.15,
-  steerBase: 0.16,
-  steerSpeed: 0.78,
+  minThrottle: 0.09,
+  steerBase: 0.31,
+  steerSpeed: 0.63,
   /** Need real speed before full steer authority — kills spot-turns. */
   steerSpeedGate: 8.5,
   steerMinAuth: 0.16,
@@ -21,8 +21,8 @@ export const DRIVE = {
   rayCount: 21,
   rayRange: 34,
   raySpread: Math.PI * 1.05,
-  /** Extra non-ray inputs after the fan: speed, lateral, align, curvature, sideBias. */
-  senseExtras: 5,
+  /** Extra non-ray inputs after the fan: speed, lateral, align, curvature, sideBias, line bearing, corner speed. */
+  senseExtras: 7,
   /**
    * Half car width incl. front wing (~1.7 @ 1.05 scale).
    * Walls are impassable at asphaltEdge − this — body never crosses the face.

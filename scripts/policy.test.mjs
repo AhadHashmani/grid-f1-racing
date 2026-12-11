@@ -12,6 +12,7 @@ import { FastTrack } from "../src/sim/FastTrack.ts";
 import { FAST_INPUTS, FastTrainer, POLICY_STEP_SECONDS } from "../src/sim/FastTrainer.ts";
 import { BRAIN_HIDDEN, steerAuthority } from "../src/sim/driveParams.ts";
 import { CURATED_CIRCUITS } from "../src/track/curatedTracks.ts";
+import { elevationForCircuit, fitElevationToLength } from "../src/track/elevation.ts";
 import { TRACK_WIDTH } from "../src/track/defaultTrack.ts";
 
 const monza = CURATED_CIRCUITS.find((circuit) => circuit.id === "monza");
@@ -192,6 +193,50 @@ test("axle contact follows the ramp in the car's heading", () => {
   const direction = car.mesh.getWorldDirection(car.position.clone());
   assert.ok(direction.y > 0.15);
   assert.ok(Math.abs(direction.z) < 1e-9);
+});
+
+test("the chase lens and its sight line clear a crest behind a descending car", () => {
+  const camera = new ChaseCamera(1.8);
+  const car = new Car();
+  car.speed = 24;
+  car.yaw = Math.PI / 2;
+  car.position.set(0, 5, 0);
+  camera.update(car, 1 / 60);
+  const floor = (x) => Math.abs(x + 7) < 4 ? 10 : 5;
+  camera.update(car, 1 / 60, floor);
+  const lens = camera.camera.position;
+  assert.ok(lens.y >= floor(lens.x) + 1.7);
+  assert.ok(car.position.y + 1.1 + (lens.y - car.position.y - 1.1) * 0.75 > floor(lens.x * 0.75));
+  assert.ok(Math.abs(lens.z) < 1e-9);
+});
+
+test("crest rendering and slope forces stay continuous across the road samples", () => {
+  const circuit = CURATED_CIRCUITS.find(({ id }) => id === "corkscrew");
+  const planar = new FastTrack(circuit.points, TRACK_WIDTH);
+  const profile = fitElevationToLength(elevationForCircuit(circuit.id), planar.totalLength);
+  const hills = new FastTrack(circuit.points, TRACK_WIDTH, profile);
+  let previous = null;
+  let descents = 0;
+  for (const [i, start] of hills.samples.entries()) {
+    const end = hills.samples[(i + 1) % hills.samples.length];
+    for (let step = 0; step < 6; step++) {
+      const t = step / 6;
+      const x = start.x + (end.x - start.x) * t;
+      const z = start.z + (end.z - start.z) * t;
+      const yaw = Math.atan2(end.x - start.x, end.z - start.z);
+      const hint = start.distance / hills.totalLength;
+      const pose = roadPose(x, z, yaw, (px, pz) => hills.surfaceHeight(px, pz, hint));
+      if (previous) assert.ok(Math.abs(pose.y - previous.y) < 0.45, "no vertical bump at a sample seam");
+      previous = pose;
+      if (pose.pitch < -0.12) {
+        const down = hills.elevationAcceleration(x, z, yaw, hint);
+        const up = hills.elevationAcceleration(x, z, yaw + Math.PI, hint);
+        assert.ok(down > 0 && up < 0);
+        descents++;
+      }
+    }
+  }
+  assert.ok(descents > 100);
 });
 
 test("Jolt collision debris moves and releases every temporary body", async () => {

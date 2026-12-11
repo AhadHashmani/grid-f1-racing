@@ -1,3 +1,4 @@
+import { DRIVE } from "./driveParams";
 import { CrashBook } from "./CrashMemory";
 
 /** Compact continuous-output network for fast neuroevolution. */
@@ -176,7 +177,7 @@ export class FastBrain {
     b.b2[1] = 0;
     b.b2[2] = -0.35;
 
-    const extras = 5;
+    const extras = DRIVE.senseExtras;
     const rays = Math.max(3, inSize - extras);
     const mid = Math.floor(rays / 2);
     for (let r = 0; r < mid; r++) {
@@ -199,8 +200,8 @@ export class FastBrain {
     const curveIdx = rays + 3;
     const sideIdx = rays + 4;
     if (inSize > latIdx) {
-      b.w1[latIdx * h + 5] = -0.9;
-      b.w2[5 * 3 + 1] = 1.1;
+      b.w1[latIdx * h + 5] = 0.75;
+      b.w2[5 * 3 + 1] = 0.48;
     }
     if (inSize > alignIdx) {
       b.w1[alignIdx * h + 6] = 1.1;
@@ -216,6 +217,11 @@ export class FastBrain {
     if (inSize > sideIdx) {
       b.w1[sideIdx * h + 8] = 0.85;
       b.w2[8 * 3 + 1] = 0.75;
+    }
+    const bearing = rays + 5;
+    if (inSize > bearing) {
+      b.w1[bearing * h + 9] = 1.2;
+      b.w2[9 * 3 + 1] = 1.25;
     }
     return b;
   }

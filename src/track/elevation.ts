@@ -8,6 +8,18 @@ export type ElevationProfile = {
   keys: { at: number; h: number }[];
 };
 
+/** Keep the authored hills and cap the steepest tangent on short layouts. */
+export function fitElevationToLength(profile: ElevationProfile | null, length: number): ElevationProfile | null {
+  if (!profile || length <= 0) return profile;
+  let maxRise = 0;
+  profile.keys.forEach((key, i) => {
+    const next = profile.keys[(i + 1) % profile.keys.length];
+    const span = (next.at - key.at + 1) % 1;
+    if (span > 0) maxRise = Math.max(maxRise, Math.abs(next.h - key.h) * 1.875 / (length * span));
+  });
+  return { ...profile, amplitude: Math.min(profile.amplitude, 0.34 / Math.max(1e-9, maxRise)) };
+}
+
 export function heightAt(progress: number, profile: ElevationProfile | null | undefined): number {
   if (!profile || profile.keys.length === 0) return 0;
   const p = ((progress % 1) + 1) % 1;

@@ -26,6 +26,7 @@ try {
     if (map > 1) await page.locator('button[data-mode="edit"]').click();
     await page.locator("#btn-edit-next").click();
     await page.locator("#btn-edit-train").click();
+    if (map === 1) await page.locator('[data-action="auto-race"]').click();
     await page.waitForFunction(() => window.__grid?.getTrainer().fast?.frame > 0);
     const sample = await page.evaluate(async () => {
       const game = window.__grid;
@@ -44,6 +45,8 @@ try {
       return { worst, movingSamples, track: game.getDriveTrack().hash() };
     });
     assert.ok(sample.movingSamples >= 12, `map ${map} advanced only ${sample.movingSamples} sample frames`);
+    const scenery = await page.evaluate(() => window.__grid.sceneryClearance());
+    assert.ok(scenery.total > 30 && scenery.blocked === 0, "track props clear the whole circuit");
     assert.ok(sample.worst <= 0.12, `map ${map} exceeded wall margin by ${sample.worst.toFixed(4)} m`);
     tracks.add(sample.track);
     console.log(`OK  layout ${map}: max overshoot ${sample.worst.toFixed(4)} m over ${sample.movingSamples} frames`);

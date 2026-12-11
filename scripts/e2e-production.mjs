@@ -7,7 +7,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const browser = await launchTestBrowser();
 
 async function withProductionPage(base, viewport, check) {
-  const server = await preview({ root, base, preview: { host: "127.0.0.1", port: 0 } });
+  const build = process.env.GRID_TEST_DIST ? { outDir: process.env.GRID_TEST_DIST } : undefined;
+  const server = await preview({ root, base, build, preview: { host: "127.0.0.1", port: 0 } });
   let page;
   const failures = [];
   try {
@@ -84,10 +85,12 @@ try {
     await circuit.waitFor();
     const firstCircuit = await circuit.innerText();
     assert.ok(firstCircuit.trim(), "the current circuit is named in Build");
-    await page.locator("#btn-edit-random").click();
+    await page.locator('#edit-coach [data-action="show-circuits"]').click();
+    await page.locator('[data-action="circuit:suzuka"]').click();
     await page.locator(".mode-edit").waitFor();
     const nextCircuit = await circuit.innerText();
-    assert.notEqual(nextCircuit, firstCircuit, "Random changes circuit without leaving Build");
+    assert.notEqual(nextCircuit, firstCircuit, "Selecting a circuit keeps Build open");
+    assert.equal(nextCircuit, "Suzuka");
     await page.locator("#btn-edit-train").click();
     await page.locator(".mode-train").waitFor();
     assert.equal(await circuit.innerText(), nextCircuit, "Training keeps the selected circuit visible");
@@ -97,6 +100,21 @@ try {
     assert.ok(meter && actionsBar, "the progress and actions are visible");
     assert.ok(meter.height < 120, `the progress panel is ${meter.height}px tall`);
     assert.ok(meter.y >= actionsBar.y + actionsBar.height, "the progress panel clears the action buttons");
+    assert.equal(await page.getByRole("complementary", { name: "Driver telemetry" }).isVisible(), false);
+    await page.locator(".mode-race").waitFor({ timeout: 40000 });
+    await page.waitForFunction(() => window.__grid.impactEffectsReady(), null, { timeout: 25000 });
+    const telemetry = page.getByRole("complementary", { name: "Driver telemetry" });
+    await telemetry.getByText("Top speed").waitFor();
+    const hud = await telemetry.boundingBox();
+    assert.ok(hud && hud.x >= 0 && hud.x + hud.width <= 320, "race telemetry fits on mobile");
+    await page.locator("#start-lights").waitFor({ state: "hidden" });
+    await page.keyboard.down("ArrowUp");
+    try {
+      await page.waitForFunction(() => window.__grid.raceSnapshot()?.speed > 12, null, { timeout: 12000 });
+      assert.ok(Number(await page.locator("#stat-speed").innerText()) > 35);
+    } finally {
+      await page.keyboard.up("ArrowUp");
+    }
   });
 } finally {
   await browser.close();

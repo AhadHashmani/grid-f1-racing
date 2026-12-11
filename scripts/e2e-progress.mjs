@@ -16,8 +16,10 @@ try {
   page.setDefaultTimeout(45000);
   await useLocalFonts(page);
   const pageErrors = [];
+  const consoleWarnings = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
+    if (message.type() === "warning") consoleWarnings.push(message.text());
     if (message.type() === "error") {
       pageErrors.push(message.text());
     }
@@ -31,10 +33,13 @@ try {
       return window.__grid.editorHandles().filter(({ x, y }) => document.elementFromPoint(x, y) !== canvas);
     });
     assert.deepEqual(blocked, [], "Every editor handle must be visible and reachable");
+    const scenery = await page.evaluate(() => window.__grid.sceneryClearance());
+    assert.ok(scenery.total > 30, "the scenery has visible props");
+    assert.equal(scenery.blocked, 0, "prop footprints have room behind all barriers");
   };
 
   await page.goto(`http://${host}:${port}`, { waitUntil: "domcontentloaded" });
-  const shapeTrack = page.locator('[data-action="start-edit"]').first();
+  const shapeTrack = page.getByRole("button", { name: "Shape the track", exact: true });
   const startupAlert = page.getByRole("alert");
   await shapeTrack.or(startupAlert).first().waitFor({ timeout: 30000 });
   assert.equal(await startupAlert.isVisible(), false, pageErrors.join("\n"));
@@ -80,29 +85,45 @@ try {
   await page.locator('#edit-coach [data-action="reset-track"]').click();
   await page.locator("#btn-edit-train").click();
   assert.equal(await getMode(), "train");
+  const autoRace = page.locator('[data-action="auto-race"]');
+  await autoRace.click();
+  assert.equal(await autoRace.getAttribute("aria-pressed"), "false");
   const labToggle = page.getByText("Learning lab", { exact: true });
   const wallSensors = page.getByText("21 wall sensors", { exact: false });
   if (!(await wallSensors.isVisible())) await labToggle.click();
   await wallSensors.waitFor();
   assert.equal(await page.locator(".lab-rays span").count(), 21);
+  assert.equal(await page.locator(".lab-features b").count(), 7);
   assert.equal(await page.locator(".lab-neurons span").count(), 24);
   await page.locator('.lab-rays [title^="Sensor 1 ·"]').waitFor();
+  const beforeFocus = await page.evaluate(() => window.__grid.cameraSnapshot());
   await page.getByRole("button", { name: "Watch a coach" }).click();
   await page.getByText(/Coach \d+ · Coach drives/).waitFor();
   await page.getByRole("button", { name: "Watch a learner" }).click();
   await page.getByText(/Learner \d+/).waitFor();
+  assert.equal(beforeFocus.style, "swarm");
+  assert.equal(await page.evaluate(() => window.__grid.cameraSnapshot().style), "swarm");
   await labToggle.click();
-  assert.equal(await page.evaluate(() => window.__grid.isRaceReady()), false);
   await page.getByRole("button", { name: "Fast learn" }).click();
-  const qualification = page.locator("#result-panel");
-  await qualification.getByRole("heading", { name: "Learned driver ready" }).waitFor({ timeout: 180000 });
-  assert.equal(await page.evaluate(() => window.__grid.isRaceReady()), true);
+  await page.waitForFunction(() => window.__grid.isRaceReady(), null, { timeout: 30000 });
+  assert.equal(await getMode(), "train", "the opt-out leaves a qualified session in the lab");
   assert.equal(await page.evaluate(() => window.__grid.trainingProgress()), 1);
-  assert.equal(await page.locator(".top-bar").evaluate((element) => element.inert), true);
-  await qualification.getByRole("button", { name: "Watch learned driver" }).click();
-  assert.equal(await getMode(), "watch");
-  await page.locator("#btn-race").click();
-  assert.equal(await getMode(), "race");
+  const training = await page.evaluate(() => {
+    const trainer = window.__grid.getTrainer();
+    return { generation: trainer.generation, examples: trainer.fast.imitationSamples, frame: trainer.fast.frame };
+  });
+  assert.equal(training.generation, 1);
+  assert.ok(training.examples >= 3000, "the policy was fit on thousands of labeled sensor samples");
+  assert.ok(training.frame < 1400, "qualification took less than one visible lap of swarm time");
+  if (process.env.GRID_SCREENSHOTS) {
+    await labToggle.click();
+    await page.screenshot({ path: `${process.env.GRID_SCREENSHOTS}/learning-mobile.png` });
+    await labToggle.click();
+  }
+  await autoRace.click();
+  await page.getByRole("button", { name: /Race in.*Cancel/ }).waitFor();
+  await page.locator(".mode-race").waitFor();
+  console.log("OK  Live sensors, coach focus, bounded qualification, and automatic race handoff");
   const cameraButton = page.getByRole("button", { name: "Camera · Chase" });
   await cameraButton.click();
   await page.getByRole("button", { name: "Camera · Hood" }).waitFor();
@@ -119,13 +140,34 @@ try {
     await page.keyboard.up("ArrowUp");
   }
   await page.waitForFunction(() => window.__grid.impactEffectsReady());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const hud = page.getByRole("complementary", { name: "Driver telemetry" });
+  await hud.getByText("Split vs bot").waitFor();
+  await page.keyboard.down("ArrowUp");
+  try {
+    await page.waitForFunction(() => window.__grid.raceSnapshot()?.contacts > 0);
+    const hit = await page.evaluate(() => window.__grid.raceSnapshot());
+    await page.waitForFunction(() => window.__grid.raceSnapshot()?.effekseerBursts > 0, null, { timeout: 10000 });
+    await page.waitForFunction((seconds) => window.__grid.raceSnapshot()?.sessionTime > seconds + 0.2, hit.sessionTime);
+    assert.equal(await getMode(), "race", "the race survives a wall impact");
+    assert.ok(await page.locator("#race-contacts").textContent() !== "0");
+    const camera = await page.evaluate(() => window.__grid.cameraSnapshot());
+    assert.ok(camera.position[1] >= camera.floor + 1.5, "chase lens clears the road");
+    const side = (camera.position[0] - camera.car[0]) * Math.cos(camera.yaw)
+      - (camera.position[2] - camera.car[2]) * Math.sin(camera.yaw);
+    assert.ok(Math.abs(side) < 1e-6, "chase lens centers behind the car after impact");
+  } finally {
+    await page.keyboard.up("ArrowUp");
+  }
+  if (process.env.GRID_SCREENSHOTS) await page.screenshot({ path: `${process.env.GRID_SCREENSHOTS}/race-desktop.png` });
+  console.log("OK  Desktop race HUD, live impact engines, wall recovery, and camera clearance");
   const validatedLap = await page.evaluate(() => window.__grid.getTrainer().bestLapTime);
   assert.ok(validatedLap > 0, "The learned driver must have a recorded lap time");
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("#home-race").click();
   assert.equal(await getMode(), "race", "Reloading must restore the saved champion");
   assert.equal(await page.evaluate(() => window.__grid.getTrainer().bestLapTime), validatedLap);
-  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(pageErrors, [], consoleWarnings.join("\n"));
   console.log("OK  Training unlocks the champion and race, and reloads the validated lap");
 } finally {
   await browser?.close();

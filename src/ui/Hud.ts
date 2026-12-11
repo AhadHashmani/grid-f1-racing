@@ -34,6 +34,8 @@ export class Hud {
   private watchBtn!: HTMLButtonElement;
   private startLights!: HTMLElement;
   private gaugeCluster!: HTMLElement;
+  private raceTelemetry!: HTMLElement;
+  private raceValues!: HTMLElement[];
   private rpmFill!: HTMLElement;
   private gearEl!: HTMLElement;
   private thrBar!: HTMLElement;
@@ -90,6 +92,8 @@ export class Hud {
       button.title = ready ? "" : "Unlocks after a clean learned lap";
     }
     this.root.querySelector<HTMLElement>("#home-race-hint")!.hidden = ready;
+    const trainRace = this.root.querySelector<HTMLButtonElement>("#train-race");
+    if (trainRace) trainRace.disabled = !ready;
   }
 
   setCircuit(name: string) {
@@ -99,6 +103,14 @@ export class Hud {
   setRaceCamera(name: "Chase" | "Hood") {
     const button = this.root.querySelector<HTMLButtonElement>('[data-action="switch-camera"]');
     if (button) button.textContent = `Camera · ${name}`;
+  }
+
+  setAutoRace(on: boolean, remaining: number | null) {
+    const button = this.root.querySelector<HTMLButtonElement>('[data-action="auto-race"]');
+    if (!button) return;
+    button.setAttribute("aria-pressed", String(on));
+    const label = remaining === null ? "Auto race" : `Race in ${Math.ceil(remaining)}s · Cancel`;
+    if (button.textContent !== label) button.textContent = label;
   }
 
   setFastLearn(on: boolean) {
@@ -184,6 +196,14 @@ export class Hud {
 
 
       <!-- Full-width F1 wheel / first-person dash -->
+      <aside class="race-telemetry hidden" id="race-telemetry" aria-label="Driver telemetry">
+        <div><span>Position</span><strong id="race-position">—</strong></div>
+        <div><span>Sector</span><strong id="race-sector">—</strong></div>
+        <div><span>Split vs bot</span><strong id="race-split">—</strong></div>
+        <div><span>Bot speed</span><strong id="race-bot-speed">—</strong></div>
+        <div><span>Top speed</span><strong id="race-top-speed">—</strong></div>
+        <div><span>Wall touches</span><strong id="race-contacts">0</strong></div>
+      </aside>
       <div class="gauge-cluster hidden" id="gauge-cluster">
         <div class="fpv-frame" aria-hidden="true"></div>
         <div class="wheel-dash">
@@ -212,7 +232,7 @@ export class Hud {
                   </div>
                 </div>
                 <div class="wheel-center">
-                  <div class="gear-value" id="stat-gear">N</div>
+                  <div class="gear-value" id="stat-gear">READY</div>
                   <div class="speedo-readout">
                     <div class="num" id="stat-speed">0</div>
                     <div class="unit">km/h</div>
@@ -301,6 +321,8 @@ export class Hud {
     this.watchBtn = this.root.querySelector("#btn-watch")!;
     this.startLights = this.root.querySelector("#start-lights")!;
     this.gaugeCluster = this.root.querySelector("#gauge-cluster")!;
+    this.raceTelemetry = this.root.querySelector("#race-telemetry")!;
+    this.raceValues = [...this.raceTelemetry.querySelectorAll("strong")];
     this.rpmFill = this.root.querySelector("#rpm-fill")!;
     this.gearEl = this.root.querySelector("#stat-gear")!;
     this.thrBar = this.root.querySelector("#thr-bar")!;
@@ -368,6 +390,7 @@ export class Hud {
     this.progressEl.classList.toggle("hidden", mode !== "train");
     this.touchPad.classList.toggle("hidden", mode !== "race");
     this.gaugeCluster.classList.toggle("hidden", mode !== "race" && mode !== "watch");
+    this.raceTelemetry.classList.toggle("hidden", mode !== "race");
     this.root.classList.toggle("mode-edit", mode === "edit");
     this.root.classList.toggle("mode-race", mode === "race");
     this.root.classList.toggle("mode-watch", mode === "watch");
@@ -388,6 +411,8 @@ export class Hud {
       host.innerHTML = `
         <button type="button" class="wheel-btn" data-action="next-circuit">Next track</button>
         <button type="button" class="wheel-btn" data-action="fast-learn" id="btn-fast-learn" aria-pressed="false">Fast learn</button>
+        <button type="button" class="wheel-btn" data-action="auto-race" aria-pressed="true">Auto race</button>
+        <button type="button" class="wheel-btn" id="train-race" data-action="start-race" ${this.trainedReady ? "" : "disabled"}>Race champion</button>
         <button type="button" class="wheel-btn" data-action="retrain-fresh">Restart training</button>
         <button type="button" class="wheel-btn" data-action="back-menu">Menu</button>
       `;
@@ -401,6 +426,14 @@ export class Hud {
     } else {
       host.innerHTML = mode === "edit" ? '<button type="button" class="wheel-btn" data-action="back-menu">Menu</button>' : "";
     }
+  }
+
+  updateRaceTelemetry(position: number, sector: number, split: number | null, botSpeed: number, topSpeed: number,
+    contacts: number) {
+    const values = [position === 0 ? "Level" : `${position} / 2`, `${sector} / 3`,
+      split === null ? "—" : `${split > 0 ? "+" : ""}${split.toFixed(2)} s`,
+      `${Math.round(botSpeed * 3.6)} km/h`, `${Math.round(topSpeed * 3.6)} km/h`, String(contacts)];
+    this.raceValues.forEach((node, i) => { if (node.textContent !== values[i]) node.textContent = values[i]; });
   }
 
   updateStats(opts: {
@@ -420,6 +453,8 @@ export class Hud {
     throttle?: number;
     brake?: number;
     steer?: number;
+    grade?: number;
+    learningPhase?: "swarm" | "imitation" | "validation";
   }) {
     this.genEl.textContent = String(opts.generation);
     this.scoreEl.textContent = String(opts.bestScore);
@@ -433,11 +468,10 @@ export class Hud {
     }
     this.bestLapEl.textContent = opts.bestLap == null ? "—" : `${opts.bestLap.toFixed(1)} s`;
     this.timeEl.textContent = formatTime(opts.timeSec);
-    const speedScale = opts.mode === "race" || opts.mode === "watch" ? 7.4 : 8.2;
-    const kmh = Math.round(Math.abs(opts.speed) * speedScale);
+    const kmh = Math.round(Math.abs(opts.speed) * 3.6);
     this.speedEl.textContent = String(kmh);
     this.updateGauges({
-      kmh,
+      grade: opts.grade ?? 0,
       speed: opts.speed,
       maxSpeed: opts.maxSpeed ?? 48,
       throttle: opts.throttle ?? 0,
@@ -445,14 +479,14 @@ export class Hud {
       steer: opts.steer ?? 0,
     });
     if (opts.mode === "train" && opts.progress != null) {
-      const validating = opts.validationProgress != null;
+      const validating = opts.learningPhase === "validation";
       const progress = this.trainedReady ? 1 : opts.validationProgress ?? opts.progress;
       const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
       this.progressFill.style.width = `${pct}%`;
       this.root.querySelector("#learn-progress")!.setAttribute("aria-valuenow", String(pct));
       this.learnLabel.textContent = this.trainedReady
         ? "Learned driver qualified"
-        : `${validating ? "Unassisted lap check" : "Swarm lap progress"} · ${pct}%`;
+        : `${validating ? "Unassisted lap check" : opts.learningPhase === "imitation" ? "Coach examples" : "Swarm lap progress"} · ${pct}%`;
     }
     if (opts.lessons != null) {
       this.lessonsEl.textContent = `${opts.lessons} crash lesson${opts.lessons === 1 ? "" : "s"}`;
@@ -460,7 +494,7 @@ export class Hud {
   }
 
   private updateGauges(opts: {
-    kmh: number;
+    grade: number;
     speed: number;
     maxSpeed: number;
     throttle: number;
@@ -476,9 +510,8 @@ export class Hud {
     this.thrBar.style.height = "100%";
     this.brkBar.style.width = brk;
     this.brkBar.style.height = "100%";
-    const gear =
-      opts.kmh < 5 ? "N" : opts.kmh < 80 ? "1" : opts.kmh < 140 ? "2" : opts.kmh < 200 ? "3" : opts.kmh < 260 ? "4" : opts.kmh < 320 ? "5" : "6";
-    this.gearEl.textContent = gear;
+    const slope = Math.round(Math.tan(opts.grade) * 100);
+    this.gearEl.textContent = slope === 0 ? "FLAT" : `${slope > 0 ? "+" : ""}${slope}% GRADE`;
     const steer = Math.max(-1, Math.min(1, opts.steer)) * 50;
     this.steerBar.style.insetInlineStart = `${50 - Math.max(0, steer)}%`;
     this.steerBar.style.width = `${Math.abs(steer)}%`;

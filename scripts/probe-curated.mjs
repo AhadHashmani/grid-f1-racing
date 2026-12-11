@@ -6,6 +6,7 @@ import { TRACK_WIDTH } from "../src/track/defaultTrack.ts";
 import { isCleanLayout } from "../src/track/layoutSanitize.ts";
 import { FastTrack } from "../src/sim/FastTrack.ts";
 import { FastTrainer } from "../src/sim/FastTrainer.ts";
+import { elevationForCircuit, fitElevationToLength } from "../src/track/elevation.ts";
 
 let ok = 0;
 for (const c of CURATED_CIRCUITS) {
@@ -15,7 +16,9 @@ for (const c of CURATED_CIRCUITS) {
     return seed / 2 ** 32;
   };
   const clean = isCleanLayout(c.points, TRACK_WIDTH);
-  const track = new FastTrack(c.points, TRACK_WIDTH);
+  const planar = new FastTrack(c.points, TRACK_WIDTH);
+  const profile = fitElevationToLength(elevationForCircuit(c.id), planar.totalLength);
+  const track = new FastTrack(c.points, TRACK_WIDTH, profile);
   const r = new FastTrainer(track, 32, 2800).trainUntilLap(10);
   const pass = clean && r.success;
   console.log(

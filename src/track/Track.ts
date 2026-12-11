@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { DRIVE, driveHalf, wallFace } from "../sim/driveParams";
 import { DEFAULT_CONTROL_POINTS, TRACK_SAMPLES, TRACK_WIDTH } from "./defaultTrack";
 import {
+  fitElevationToLength,
   gradeAt,
   heightAt,
   type ElevationProfile,
@@ -21,6 +22,7 @@ export class Track {
   controlPoints: ControlPoint[];
   width: number;
   theme: TrackTheme = DEFAULT_THEME;
+  private authoredElevation: ElevationProfile | null = null;
   elevation: ElevationProfile | null = null;
   samples: TrackSample[] = [];
   totalLength = 0;
@@ -46,7 +48,7 @@ export class Track {
   }
 
   setElevation(profile: ElevationProfile | null) {
-    this.elevation = profile;
+    this.authoredElevation = profile;
     this.rebuild();
   }
 
@@ -60,6 +62,7 @@ export class Track {
     this.markerGroup = new THREE.Group();
 
     this.buildSamples();
+    this.elevation = fitElevationToLength(this.authoredElevation, this.totalLength);
     this.applyElevationToSamples();
     this.buildMeshes();
   }
@@ -263,19 +266,20 @@ export class Track {
     const uvs: number[] = [];
     const indices: number[] = [];
 
-    for (let i = 0; i < this.samples.length; i++) {
-      const l = left[i];
-      const r = right[i];
-      const y = this.samples[i].position.y + 0.02;
+    for (let i = 0; i <= this.samples.length; i++) {
+      const index = i % this.samples.length;
+      const l = left[index];
+      const r = right[index];
+      const y = this.samples[index].position.y + 0.02;
       positions.push(l.x, y, l.z, r.x, y, r.z);
-      const u = this.samples[i].distance / Math.max(this.totalLength, 1);
+      const u = i === this.samples.length ? 1 : this.samples[index].distance / Math.max(this.totalLength, 1);
       uvs.push(0, u * 20, 1, u * 20);
     }
 
     for (let i = 0; i < this.samples.length; i++) {
       const a = i * 2;
       const b = a + 1;
-      const c = ((i + 1) % this.samples.length) * 2;
+      const c = (i + 1) * 2;
       const d = c + 1;
       indices.push(a, c, b, b, c, d);
     }
@@ -294,7 +298,7 @@ export class Track {
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltMap,
       bumpMap: tarmacGrain,
-      bumpScale: 0.018,
+      bumpScale: 0.007,
       color: 0xffffff,
       roughness: 0.92,
       metalness: 0.04,
@@ -572,14 +576,14 @@ export class Track {
       ctx.fillRect((Math.random() * size) | 0, (Math.random() * size) | 0, 1 + ((Math.random() * 2) | 0), 1);
     }
     // Soft longitudinal wear streaks + rubber marks
-    for (let x = 0; x < size; x += 18) {
-      ctx.fillStyle = "rgba(255,255,255,0.03)";
+    for (let x = 34; x < size; x += 42) {
+      ctx.fillStyle = "rgba(255,255,255,0.013)";
       ctx.fillRect(x, 0, 2, size);
-      ctx.fillStyle = "rgba(0,0,0,0.05)";
+      ctx.fillStyle = "rgba(0,0,0,0.026)";
       ctx.fillRect(x + 8, 0, 1, size);
     }
-    for (let i = 0; i < 40; i++) {
-      ctx.strokeStyle = `rgba(20,20,24,${0.08 + Math.random() * 0.12})`;
+    for (let i = 0; i < 24; i++) {
+      ctx.strokeStyle = `rgba(20,20,24,${0.025 + Math.random() * 0.05})`;
       ctx.lineWidth = 1 + Math.random() * 2;
       const x = Math.random() * size;
       ctx.beginPath();

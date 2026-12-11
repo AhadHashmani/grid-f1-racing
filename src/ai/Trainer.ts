@@ -2,9 +2,11 @@ import { FastBrain } from "../sim/FastBrain";
 import { FastTrack } from "../sim/FastTrack";
 import { FAST_INPUTS, FastTrainer } from "../sim/FastTrainer";
 import { BRAIN_HIDDEN } from "../sim/driveParams";
+import type { ElevationProfile } from "../track/elevation";
 import type { ControlPoint } from "../track/Track";
 
-const SAVE_KEY = "grid-f1-policy-v1";
+// A lap qualified under the prior physics must earn a new checkpoint on this build.
+const SAVE_KEY = "grid-f1-policy-v2";
 
 type ChampionSave = {
   brain: ReturnType<FastBrain["toJSON"]>;
@@ -37,7 +39,7 @@ export class Trainer {
     this.fast = null;
   }
 
-  startForCurrentTrack(points: ControlPoint[], width: number, hash: string, forceFresh = false) {
+  startForCurrentTrack(points: ControlPoint[], width: number, hash: string, forceFresh = false, elevation: ElevationProfile | null = null) {
     this.setTrackHash(hash);
     if (forceFresh) {
       try {
@@ -47,7 +49,7 @@ export class Trainer {
       }
     }
     const saved = forceFresh ? null : this.peekSave();
-    const fast = new FastTrainer(new FastTrack(points, width));
+    const fast = new FastTrainer(new FastTrack(points, width, elevation));
     this.fast = fast;
     if (saved && (this.bestLapTime === null || saved.lapTime <= this.bestLapTime)) this.restore(saved);
     if (!forceFresh && this.champion) {
@@ -58,6 +60,7 @@ export class Trainer {
       fast.resetPopulation(true);
     } else {
       fast.startFresh();
+      fast.startQualification();
       this.syncStats();
     }
   }

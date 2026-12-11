@@ -1,3 +1,4 @@
+import { heightAt, type ElevationProfile } from "../track/elevation";
 import { DRIVE, driveHalf, wallFace } from "./driveParams";
 
 export type ControlPoint = { x: number; z: number };
@@ -30,6 +31,7 @@ export class FastTrack {
   width: number;
   samples: Sample[] = [];
   totalLength = 0;
+  readonly elevation: ElevationProfile | null;
   // Flat typed-array mirrors for zero-allocation hot queries
   private sx = new Float64Array(0);
   private sz = new Float64Array(0);
@@ -41,9 +43,10 @@ export class FastTrack {
   private grid = new Map<number, Int32Array>();
   private cell = 8;
 
-  constructor(controlPoints: ControlPoint[], width = 12) {
+  constructor(controlPoints: ControlPoint[], width = 12, elevation: ElevationProfile | null = null) {
     this.controlPoints = controlPoints.map((p) => ({ ...p }));
     this.width = width;
+    this.elevation = elevation;
     this.rebuild();
   }
 
@@ -240,16 +243,55 @@ export class FastTrack {
     };
   }
 
-  /** Interpolated longitudinal position for mesh contact and elevation. */
-  surfaceProgress(x: number, z: number, preferProgress: number): number {
+  /** Closest point on the road ribbon, between samples rather than at a sample. */
+  surfaceAt(x: number, z: number, preferProgress?: number) {
     const index = this.projectIndex(x, z, preferProgress);
     const total = Math.max(this.totalLength, 1);
     const count = this.sx.length;
-    const offset = (x - this.sx[index]) * this.stx[index] + (z - this.sz[index]) * this.stz[index];
-    const previous = index > 0 ? this.sdist[index] - this.sdist[index - 1] : total - this.sdist[count - 1];
-    const next = (this.sdist[index + 1] ?? total) - this.sdist[index];
-    const distance = this.sdist[index] + Math.max(-previous, Math.min(next, offset));
-    return ((distance / total) % 1 + 1) % 1;
+    let distance = this.sdist[index];
+    let separation = Infinity;
+    for (let offset = -2; offset <= 1; offset++) {
+      const i = (index + offset + count) % count;
+      const next = (i + 1) % count;
+      const dx = this.sx[next] - this.sx[i];
+      const dz = this.sz[next] - this.sz[i];
+      const fromX = x - this.sx[i];
+      const fromZ = z - this.sz[i];
+      const fraction = Math.max(0, Math.min(1, (fromX * dx + fromZ * dz) / (dx * dx + dz * dz || 1)));
+      const gap = (fromX - dx * fraction) ** 2 + (fromZ - dz * fraction) ** 2;
+      if (gap >= separation) continue;
+      separation = gap;
+      distance = this.sdist[i] + ((this.sdist[i + 1] ?? total) - this.sdist[i]) * fraction;
+    }
+    return { progress: (distance / total) % 1, distance: Math.sqrt(separation) };
+  }
+
+  surfaceProgress(x: number, z: number, preferProgress: number): number {
+    return this.surfaceAt(x, z, preferProgress).progress;
+  }
+
+  surfaceHeight(x: number, z: number, preferProgress?: number): number {
+    return heightAt(this.surfaceAt(x, z, preferProgress).progress, this.elevation);
+  }
+
+  /** Highest surface that can occlude a camera over the road or either shoulder. */
+  cameraFloor(x: number, z: number, preferProgress: number): number {
+    const local = this.surfaceAt(x, z, preferProgress);
+    const nearest = this.surfaceAt(x, z);
+    const shoulder = this.width * 0.5 + DRIVE.wallDepth + 0.55;
+    const floor = (surface: typeof local) => {
+      const edge = Math.max(0, Math.min(1, (shoulder + 2.8 - surface.distance) / 2.8));
+      return edge * (heightAt(surface.progress, this.elevation) + 0.95);
+    };
+    return Math.max(0, floor(local), floor(nearest));
+  }
+
+  elevationAcceleration(x: number, z: number, yaw: number, progress: number): number {
+    if (!this.elevation) return 0;
+    const dx = Math.sin(yaw) * 2;
+    const dz = Math.cos(yaw) * 2;
+    const rise = this.surfaceHeight(x + dx, z + dz, progress) - this.surfaceHeight(x - dx, z - dz, progress);
+    return Math.max(-2.2, Math.min(2.2, -3.6 * rise / 4));
   }
 
   /**
