@@ -58,7 +58,7 @@ export function trainingReport(trainer: FastTrainer) {
   }
   const note = document.createElement("p");
   note.className = "report-note";
-  note.textContent = "Live laps can include coaching. Percentages show progress before a clean lap. Updates counts times the driver learned from coach examples.";
+  note.textContent = `${drivers.length} drivers. Live laps can include coaching. Percentages show incomplete laps. Updates are learning steps from coach examples.`;
   const countdown = document.createElement("p");
   countdown.className = "report-countdown";
   countdown.id = "report-countdown";

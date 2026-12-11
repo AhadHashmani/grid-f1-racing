@@ -107,6 +107,10 @@ try {
     await report.getByText(/Race starts in/).waitFor();
     const table = await report.getByRole("table").boundingBox();
     assert.ok(table && table.x >= 0 && table.x + table.width <= 320, "the full standings fit on mobile");
+    for (const action of await report.getByRole("button").all()) {
+      const bounds = await action.boundingBox();
+      assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 740, "report actions fit without scrolling");
+    }
     await page.locator(".mode-race").waitFor({ timeout: 30000 });
     await page.waitForFunction(() => window.__grid.impactEffectsReady(), null, { timeout: 25000 });
     const telemetry = page.getByRole("complementary", { name: "Driver telemetry" });
