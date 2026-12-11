@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ChaseCamera } from "../src/camera/ChaseCamera.ts";
+import { Car } from "../src/car/Car.ts";
+import { Race, decideRace } from "../src/sim/Race.ts";
 import { Trainer } from "../src/ai/Trainer.ts";
 import { FastBrain } from "../src/sim/FastBrain.ts";
 import { FastTrack } from "../src/sim/FastTrack.ts";
 import { FAST_INPUTS, FastTrainer, POLICY_STEP_SECONDS } from "../src/sim/FastTrainer.ts";
-import { BRAIN_HIDDEN } from "../src/sim/driveParams.ts";
+import { BRAIN_HIDDEN, steerAuthority } from "../src/sim/driveParams.ts";
 import { CURATED_CIRCUITS } from "../src/track/curatedTracks.ts";
 import { TRACK_WIDTH } from "../src/track/defaultTrack.ts";
 
@@ -86,6 +89,30 @@ test("Monza seed 42 qualifies a frozen policy and restores its exact replay", (t
   assert.equal(replay.state.framesAlive * POLICY_STEP_SECONDS, time);
   assert.deepEqual(replay.state.brain.toJSON(), weights, "weights stay frozen throughout evaluation");
 
+  const race = new Race(track, trainer.champion, () => ({ throttle: 1, steer: 0, brake: 0 }));
+  while (!race.result) race.step();
+  assert.equal(race.result, "rival", "an opponent can end the race by crossing the finish line");
+  assert.equal(race.rival.lapTime, time, "race and qualification use the same lap ticks");
+  assert.equal(race.rival.crossingTime, replay.crossingTime);
+  assert.deepEqual(race.rival.state.brain.toJSON(), weights);
+  assert.deepEqual(
+    [race.rival.state.x, race.rival.state.z, race.rival.state.yaw],
+    [replay.state.x, replay.state.z, replay.state.yaw],
+  );
+
+  // Feed real pedal and steering commands through the player's own lane and integrator.
+  const manualReference = trainer.fast.startPolicyLap(trainer.champion, -1.6);
+  const practiceRace = new Race(track, constantDriver(-4, 0, 4), () => {
+    const authority = steerAuthority(manualReference.state.speed);
+    manualReference.step();
+    const { lastThrottle, lastSteer, lastBrake } = manualReference.state;
+    return { throttle: lastThrottle, steer: lastSteer / authority, brake: lastBrake };
+  });
+  while (!practiceRace.result) practiceRace.step();
+  assert.equal(practiceRace.result, "player");
+  assert.equal(practiceRace.player.lapTime, manualReference.lapTime);
+  assert.ok(practiceRace.player.lapTime > 0, "player winner crosses the real finish line");
+
   const restored = new Trainer();
   restored.setTrackHash("spa");
   assert.equal(restored.hasSavedChampion(), false);
@@ -106,6 +133,40 @@ test("Monza seed 42 qualifies a frozen policy and restores its exact replay", (t
   assert.equal(malformed.hasSavedChampion(), false);
   assert.equal(malformed.loadChampionBrain(), null);
   t.diagnostic(`Seed 42, Monza, center rolling start, one clean lap in ${time.toFixed(2)} simulated seconds`);
+});
+
+test("race results use the crossing order, including finishes in the same tick", () => {
+  const awaiting = { crossingTime: null, done: false };
+  const dnf = { crossingTime: null, done: true };
+  const crossing = (crossingTime) => ({ crossingTime, done: true });
+  assert.equal(decideRace(crossing(24.001), crossing(24.008)), "player");
+  assert.equal(decideRace(crossing(24.008), crossing(24.001)), "rival");
+  assert.equal(decideRace(crossing(24.001), crossing(24.001)), "tie");
+  assert.equal(decideRace(crossing(24.001), awaiting), "player");
+  assert.equal(decideRace(dnf, awaiting), null);
+  assert.equal(decideRace(dnf, dnf), "no-finish");
+});
+
+test("chase camera stays on the car centerline through turns, ramps and impacts", () => {
+  for (const aspect of [1.8, 0.46]) {
+    const controller = new ChaseCamera(aspect);
+    const car = new Car();
+    car.speed = 18;
+    controller.update(car, 1 / 60);
+    for (const [yaw, pitch, height] of [[0.9, 0.4, 4], [-2.6, -0.4, 3], [Math.PI, 0.2, 0]]) {
+      car.yaw = yaw;
+      car.pitch = pitch;
+      car.position.set(4, height, -8);
+      controller.addShake(0.6);
+      controller.update(car, 1 / 60);
+      const camera = controller.camera.position;
+      const x = camera.x - car.position.x;
+      const z = camera.z - car.position.z;
+      assert.ok(Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) < 1e-9);
+      assert.ok(x * Math.sin(yaw) + z * Math.cos(yaw) < -8);
+      assert.ok(camera.y > car.position.y + 2.5);
+    }
+  }
 });
 
 function seededRandom(seed) {

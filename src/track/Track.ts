@@ -27,7 +27,6 @@ export class Track {
   meshGroup = new THREE.Group();
   private roadMesh: THREE.Mesh | null = null;
   private markerGroup = new THREE.Group();
-  private finishMesh: THREE.Mesh | null = null;
 
   constructor(controlPoints: ControlPoint[] = DEFAULT_CONTROL_POINTS, width = TRACK_WIDTH) {
     this.controlPoints = controlPoints.map((p) => ({ ...p }));
@@ -58,7 +57,6 @@ export class Track {
       this.disposeObject(child);
     }
     this.roadMesh = null;
-    this.finishMesh = null;
     this.markerGroup = new THREE.Group();
 
     this.buildSamples();
@@ -393,23 +391,8 @@ export class Track {
     posts.instanceMatrix.needsUpdate = true;
     this.meshGroup.add(posts);
 
-    // Finish / start stripe
+    // The checker blocks mark the crossing line across the road.
     const start = this.samples[0];
-    const finishGeo = new THREE.PlaneGeometry(this.width * 0.92, 2.2);
-    const finishMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-    });
-    this.finishMesh = new THREE.Mesh(finishGeo, finishMat);
-    this.finishMesh.rotation.x = -Math.PI / 2;
-    this.finishMesh.position.copy(start.position).setY(start.position.y + 0.05);
-    const yaw = Math.atan2(start.tangent.x, start.tangent.z);
-    this.finishMesh.rotation.z = -yaw;
-    this.meshGroup.add(this.finishMesh);
-
-    // Checkered texture via alternating boxes on finish
     const checkMatA = new THREE.MeshBasicMaterial({ color: 0x111111 });
     const checkMatB = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const checks = 8;
@@ -427,7 +410,76 @@ export class Track {
       this.meshGroup.add(box);
     }
 
+    this.meshGroup.add(this.buildRaceMarkers());
     this.meshGroup.add(this.markerGroup);
+  }
+
+  private buildRaceMarkers(): THREE.Group {
+    const markers = new THREE.Group();
+    const stripe = new THREE.MeshBasicMaterial({ color: 0xf0f2f6 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x232730, roughness: 0.65 });
+    const red = new THREE.MeshStandardMaterial({ color: this.theme.accent, roughness: 0.62 });
+    const line = this.samples[0];
+    const yaw = Math.atan2(line.tangent.x, line.tangent.z);
+    const gantry = new THREE.Group();
+    gantry.position.copy(line.position);
+    gantry.rotation.y = yaw;
+
+    const span = this.width + 4.7;
+    for (const side of [-1, 1]) {
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.42, 5.8, 0.55), steel);
+      pole.position.set(side * span / 2, 2.9, 0.7);
+      gantry.add(pole);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(span + 0.7, 0.82, 0.68), steel);
+    beam.position.set(0, 5.65, 0.7);
+    gantry.add(beam);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(span + 0.4, 0.12, 0.74), red);
+    trim.position.set(0, 5.2, 0.7);
+    gantry.add(trim);
+    markers.add(gantry);
+
+    // Paint two grid outlines beside the common start line.
+    for (const laneX of [0, 2.4]) {
+      const grid = new THREE.Group();
+      grid.position.copy(line.position).addScaledVector(line.tangent, -2);
+      grid.position.y = this.heightAtProgress(1 - 2 / this.totalLength) + 0.07;
+      grid.rotation.y = yaw;
+      for (const side of [-1, 1]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.018, 3), stripe);
+        edge.position.set(laneX + side * 1.02, 0, 0);
+        grid.add(edge);
+      }
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.018, 0.1), stripe);
+      back.position.set(laneX, 0, -1.5);
+      grid.add(back);
+      markers.add(grid);
+    }
+
+    // Paired high-contrast markers flag the approach to the sharpest bends.
+    let lastMarked = 0;
+    for (const sample of this.samples) {
+      const distance = sample.distance;
+      if (distance < lastMarked + 53 || distance > this.totalLength - 30) continue;
+      const turn = this.sampleAtProgress((distance + 19) / this.totalLength);
+      if (sample.tangent.dot(turn.tangent) > 0.78) continue;
+      for (const side of [-1, 1]) {
+        const p = sample.position.clone().addScaledVector(sample.normal, side * (this.width / 2 + 1.8));
+        const board = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.7, 0.2), stripe);
+        board.position.copy(p).add(new THREE.Vector3(0, 1.7, 0));
+        board.rotation.y = Math.atan2(sample.tangent.x, sample.tangent.z);
+        markers.add(board);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.45, 0.18), steel);
+        post.position.copy(p).add(new THREE.Vector3(0, 0.72, 0));
+        markers.add(post);
+        const slash = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.64, 0.25), red);
+        slash.position.copy(board.position);
+        slash.rotation.copy(board.rotation);
+        markers.add(slash);
+      }
+      lastMarked = distance;
+    }
+    return markers;
   }
 
   getStartPose(): { position: THREE.Vector3; yaw: number } {

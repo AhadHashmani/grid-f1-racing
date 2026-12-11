@@ -2,7 +2,7 @@
 
 [Play GRID on GitHub Pages](https://ahadhashmani.github.io/grid-f1-racing/)
 
-Shape a circuit, watch a swarm of neural cars train, then drive against an assisted opponent.
+Shape a circuit, watch a swarm of neural cars train, then race the fastest validated model.
 
 ## Run locally
 
@@ -20,9 +20,9 @@ Open [http://127.0.0.1:3847](http://127.0.0.1:3847) in a browser with WebGL 2 su
 - **Build** lets you choose a circuit or drag its orange control points. The green marker shows the start and finish. Select **Train on this track** when you’re ready.
 - **Train** shows the learning swarm and the progress of the driver being evaluated. The driver qualifies after a wall-free lap under evaluation physics.
 - **Watch learned driver** replays the saved network under the same evaluation physics. The network controls throttle, steering, and braking for this mode.
-- **Assisted race** uses faster racing physics and an opponent with steering assistance. Use WASD, the arrow keys, or the on-screen driving controls.
+- **Race champion** runs the exact saved model from its qualifying start. Both cars use the same physics, with side-by-side rolling starts and independent collision checks. Use WASD, the arrow keys, or the touch controls. Press C to switch between chase and hood views.
 
-The learning runs in the browser. A neural network takes distance sensors and car state as input. Training combines imitation of scripted coaches with selection and mutation. The qualifying run freezes the network weights and removes coaching. The best validated weights and lap time are saved in this browser for each track layout. Times from qualifying and assisted races use different physics.
+The learning runs in the browser. A neural network takes distance sensors and car state as input. Training combines imitation of scripted coaches with selection and mutation. The qualifying run freezes the network weights and removes coaching. The best validated weights and lap time are saved in this browser for each track layout. Qualifying, Watch, and Race share the fixed-step lap simulation.
 
 ## Verify
 

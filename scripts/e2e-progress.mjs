@@ -91,10 +91,18 @@ try {
   assert.equal(await getMode(), "watch");
   await page.locator("#btn-race").click();
   assert.equal(await getMode(), "race");
+  const cameraButton = page.getByRole("button", { name: "Camera · Chase" });
+  await cameraButton.click();
+  await page.getByRole("button", { name: "Camera · Hood" }).waitFor();
+  await page.keyboard.press("c");
+  await cameraButton.waitFor();
+  assert.equal(await page.locator("#stat-gap").textContent(), "Level");
   await page.locator("#start-lights").waitFor({ state: "hidden" });
+  const rollingSpeed = await page.locator("#stat-speed").textContent();
   await page.keyboard.down("ArrowUp");
   try {
-    await page.waitForFunction(() => Number(document.querySelector("#stat-speed").textContent) > 10);
+    await page.waitForFunction((speed) => Number(document.querySelector("#stat-speed").textContent) > speed + 5,
+      Number(rollingSpeed));
   } finally {
     await page.keyboard.up("ArrowUp");
   }

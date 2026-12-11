@@ -11,6 +11,7 @@ export class Hud {
   private timeEl!: HTMLElement;
   private lapEl!: HTMLElement;
   private bestLapEl!: HTMLElement;
+  private raceGapEl!: HTMLElement;
   private circuitEl!: HTMLElement;
   private homeRaceEl!: HTMLButtonElement;
   private homePanel!: HTMLElement;
@@ -36,7 +37,6 @@ export class Hud {
   private thrBar!: HTMLElement;
   private brkBar!: HTMLElement;
   private steerBar!: HTMLElement;
-  private revLeds!: HTMLElement;
   private impactFlash!: HTMLElement;
   private onMode: ((mode: GameMode) => void) | null = null;
   private onAction: ((action: string) => void) | null = null;
@@ -94,6 +94,11 @@ export class Hud {
     this.circuitEl.textContent = name;
   }
 
+  setRaceCamera(name: "Chase" | "Hood") {
+    const button = this.root.querySelector<HTMLButtonElement>('[data-action="switch-camera"]');
+    if (button) button.textContent = `Camera · ${name}`;
+  }
+
   setFastLearn(on: boolean) {
     const btn = this.root.querySelector("#btn-fast-learn") as HTMLButtonElement | null;
     if (!btn) return;
@@ -131,6 +136,10 @@ export class Hud {
               <div class="tel-label">Completed laps</div>
               <div class="tel-value" id="stat-lap">0</div>
             </div>
+            <div class="tel-cell race-stat">
+              <div class="tel-label">Champion gap</div>
+              <div class="tel-value" id="stat-gap">Level</div>
+            </div>
             <div class="tel-cell time-stat">
               <div class="tel-label">Session time</div>
               <div class="tel-value amber" id="stat-time">00:00.0</div>
@@ -142,7 +151,7 @@ export class Hud {
             <button type="button" data-mode="edit">Build</button>
             <button type="button" data-mode="train">Train</button>
             <button type="button" data-mode="watch" aria-label="Watch learned driver" id="btn-watch">Watch</button>
-            <button type="button" data-mode="race" aria-label="Assisted race" id="btn-race">Race</button>
+            <button type="button" data-mode="race" aria-label="Race champion" id="btn-race">Race</button>
           </nav>
           <div class="cockpit-actions top-actions" id="cockpit-actions"></div>
         </div>
@@ -177,11 +186,6 @@ export class Hud {
       <div class="gauge-cluster hidden" id="gauge-cluster">
         <div class="fpv-frame" aria-hidden="true"></div>
         <div class="wheel-dash">
-          <div class="rev-leds" id="rev-leds">
-            <span></span><span></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span></span>
-          </div>
           <div class="wheel-body">
             <div class="wheel-grip left">
               <div class="touch-pad" id="touch-pad">
@@ -219,7 +223,6 @@ export class Hud {
                 </div>
               </div>
             </div>
-            <div class="wheel-grip right" aria-hidden="true"></div>
           </div>
         </div>
       </div>
@@ -244,18 +247,18 @@ export class Hud {
           <div class="start-light" data-tone="green"></div>
         </div>
         <div class="start-lights-label" id="start-lights-label" role="status">WAIT</div>
-        <div class="race-controls-hint">Drive with WASD, arrow keys, or the on-screen controls</div>
+        <div class="race-controls-hint">WASD / arrows or touch controls · C to switch cameras</div>
       </div>
 
       <div class="overlay visible" id="overlay">
         <div class="overlay-card" id="home-panel">
           <h1>GRID</h1>
-          <p class="overlay-lead">Train a neural driver, watch it qualify, then try an assisted race.</p>
+          <p class="overlay-lead">Train a driver. Race your champion.</p>
           <div class="overlay-actions overlay-actions-stack">
             <button type="button" class="action-btn primary action-btn-xl" data-action="start-train">Watch the cars learn</button>
             <button type="button" class="action-btn" data-action="show-circuits">Choose a circuit</button>
             <button type="button" class="action-btn" data-action="start-edit">Shape the track</button>
-            <button type="button" class="action-btn ghost" data-action="start-race" id="home-race">Assisted race</button>
+            <button type="button" class="action-btn ghost" data-action="start-race" id="home-race">Race champion</button>
           </div>
           <p class="overlay-note" id="home-race-hint">Race unlocks after the learned driver completes a clean lap.</p>
         </div>
@@ -276,6 +279,7 @@ export class Hud {
     this.timeEl = this.root.querySelector("#stat-time")!;
     this.lapEl = this.root.querySelector("#stat-lap")!;
     this.bestLapEl = this.root.querySelector("#stat-best-lap")!;
+    this.raceGapEl = this.root.querySelector("#stat-gap")!;
     this.circuitEl = this.root.querySelector("#active-circuit")!;
     this.homePanel = this.root.querySelector("#home-panel")!;
     this.circuitsPanel = this.root.querySelector("#circuits-panel")!;
@@ -301,7 +305,6 @@ export class Hud {
     this.thrBar = this.root.querySelector("#thr-bar")!;
     this.brkBar = this.root.querySelector("#brk-bar")!;
     this.steerBar = this.root.querySelector("#steer-bar")!;
-    this.revLeds = this.root.querySelector("#rev-leds")!;
     this.impactFlash = this.root.querySelector("#impact-flash")!;
 
     this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) => {
@@ -389,7 +392,9 @@ export class Hud {
       `;
     } else if (mode === "race" || mode === "watch") {
       host.innerHTML = `
-        ${mode === "race" ? '<button type="button" class="wheel-btn" data-action="retry-race">Restart lap</button>' : ""}
+        ${mode === "race" ? `
+          <button type="button" class="wheel-btn" data-action="switch-camera" aria-keyshortcuts="C">Camera · Chase</button>
+          <button type="button" class="wheel-btn" data-action="retry-race">Restart</button>` : ""}
         <button type="button" class="wheel-btn" data-action="back-menu">Menu</button>
       `;
     } else {
@@ -408,6 +413,7 @@ export class Hud {
     speed: number;
     mode: GameMode;
     progress?: number;
+    gap: number | null;
     lessons?: number;
     maxSpeed?: number;
     throttle?: number;
@@ -417,7 +423,13 @@ export class Hud {
     this.genEl.textContent = String(opts.generation);
     this.scoreEl.textContent = String(opts.bestScore);
     this.aliveEl.textContent = String(opts.alive);
-    this.lapEl.textContent = String(opts.lap);
+    this.lapEl.textContent = opts.mode === "race" ? `${opts.lap} / 1` : String(opts.lap);
+    if (opts.gap !== null) {
+      const distance = Math.round(Math.abs(opts.gap));
+      this.raceGapEl.textContent = distance < 2
+        ? "Level"
+        : `${distance} m ${opts.gap > 0 ? "ahead" : "behind"}`;
+    }
     this.bestLapEl.textContent = opts.bestLap == null ? "—" : `${opts.bestLap.toFixed(1)} s`;
     this.timeEl.textContent = formatTime(opts.timeSec);
     const speedScale = opts.mode === "race" || opts.mode === "watch" ? 7.4 : 8.2;
@@ -469,13 +481,7 @@ export class Hud {
     const steer = Math.max(-1, Math.min(1, opts.steer)) * 50;
     this.steerBar.style.insetInlineStart = `${50 - Math.max(0, steer)}%`;
     this.steerBar.style.width = `${Math.abs(steer)}%`;
-    // LED rev lights — light up left→right with speed
-    const leds = this.revLeds.querySelectorAll("span");
-    const lit = Math.round(norm * leds.length);
-    leds.forEach((led, i) => {
-      led.classList.toggle("on", i < lit);
-      led.classList.toggle("hot", i >= leds.length - 3 && i < lit);
-    });
+
   }
 
   /** Brief red flash when the car kisses a wall. */

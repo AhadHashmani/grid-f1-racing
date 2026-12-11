@@ -46,27 +46,6 @@ export const DRIVE = {
   wallDepth: 1.35,
 } as const;
 
-/**
- * Race-only pace — equal top speed for player and AI; braking/accel decide the lap.
- */
-export const RACE_DRIVE = {
-  /** Shared race top speed (player + AI). */
-  maxSpeed: 54,
-  /** Slow pull to Vmax — gearing feel / immersion. */
-  playerAccel: 10.5,
-  /** Strong race brakes — speed-dependent ABS in Car.applyControls. */
-  playerBrakeMult: 4.2,
-  rivalAccel: 10.5,
-  rivalBrakeMult: 4.2,
-  rotSpeed: 1.95,
-  /** Single flying lap. */
-  laps: 1,
-  /** Red → yellow → green hold times (seconds). */
-  lightRedSec: 0.85,
-  lightYellowSec: 0.75,
-  lightGreenHoldSec: 0.45,
-} as const;
-
 /** Driveable half-width (asphalt edge minus car body). */
 export function driveHalf(trackWidth: number): number {
   return trackWidth * 0.5 - DRIVE.carHalf;

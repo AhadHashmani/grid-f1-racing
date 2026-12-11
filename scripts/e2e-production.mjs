@@ -23,7 +23,28 @@ async function withProductionPage(base, viewport, check) {
       }
     });
     await useLocalFonts(page);
-    await page.goto(`${origin}${base}`);
+    let releaseEntry;
+    const entryReady = new Promise((resolve) => { releaseEntry = resolve; });
+    await page.route("**/assets/index-*.js", async (route) => {
+      await entryReady;
+      await route.continue();
+    });
+    try {
+      await page.goto(`${origin}${base}`, { waitUntil: "commit" });
+      const wordmark = page.locator(".boot-wordmark");
+      await wordmark.waitFor();
+      assert.equal(await wordmark.textContent(), "GRID");
+      const fits = await wordmark.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const [line, ...extra] = range.getClientRects();
+        return extra.length === 0 && line.left >= 0 && line.right <= window.innerWidth;
+      });
+      assert.ok(fits, "the complete loading wordmark fits on one line");
+    } finally {
+      releaseEntry();
+    }
+    await page.locator(".boot").waitFor({ state: "detached" });
     await page.getByRole("heading", { name: "GRID", exact: true }).waitFor();
     const canvas = page.locator("#app canvas");
     await canvas.waitFor();

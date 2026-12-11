@@ -1,11 +1,11 @@
 :root {
   --bg: #0c0e12;
-  --panel: rgba(12, 14, 18, 0.78);
-  --panel-border: rgba(255, 255, 255, 0.1);
+  --panel: rgba(12, 14, 18, 0.88);
+  --panel-border: rgba(255, 255, 255, 0.15);
   --red: #d00a00;
   --red-glow: rgba(208, 10, 0, 0.28);
   --white: #f2f3f5;
-  --muted: #8b93a3;
+  --muted: #b1b7c3;
   --accent: #e8eaee;
   --amber: #e8a54b;
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
@@ -36,22 +36,34 @@ body,
 .boot {
   position: absolute;
   inset: 0;
+  z-index: 300;
   display: grid;
   place-content: center;
-  gap: 0.45rem;
-  padding: 1rem;
   justify-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
   text-align: center;
-  font-family: var(--font-display);
-  font-size: clamp(2rem, 6vw, 3rem);
-  letter-spacing: 0.06em;
-  font-weight: 700;
-  background: var(--bg);
+  background: radial-gradient(ellipse at 78% 46%, #421315, #120e12 36%, #08090c 68%);
 }
 
-.boot span {
-  color: var(--white);
+.opening-shot .boot {
+  place-content: end start;
+  justify-items: start;
+  padding: max(1.25rem, 6vmin);
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom), 6vmin);
+  background: linear-gradient(0deg, #08090ce8, #08090c30 38%, transparent 68%);
 }
+
+.boot-wordmark {
+  font: italic 700 clamp(3rem, 17vw, 10rem) / 0.86 var(--font-display);
+  letter-spacing: -0.065em;
+  white-space: nowrap;
+  color: #fbfcff;
+  text-shadow: 0 3px 32px #08090c88;
+}
+
+.boot-error .boot-wordmark { margin-bottom: 0.5rem; }
+.opening-shot #ui { visibility: hidden; }
 
 .boot small {
   display: block;
@@ -180,6 +192,7 @@ canvas {
 .mode-edit .cockpit,
 .mode-race .train-stat,
 .mode-race .validated-stat,
+#ui:not(.mode-race) .race-stat,
 .mode-watch .train-stat,
 .mode-train .drive-stat {
   display: none;
@@ -187,8 +200,19 @@ canvas {
 
 .mode-race .top-telemetry,
 .mode-watch .top-telemetry {
+  grid-template-columns: repeat(3, minmax(0, auto));
   width: max-content;
+  max-width: 100%;
 }
+
+.mode-race .top-telemetry {
+  background: #101216e8;
+  padding: 0.45rem 0.4rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 5px;
+}
+
+#ui.mode-race .mode-bar { display: none; }
 
 .brand-mark {
   font-family: var(--font-display);
@@ -585,8 +609,34 @@ canvas {
   margin-bottom: 1rem;
 }
 
-.overlay-card h1 span {
-  color: var(--white);
+#home-panel {
+  text-align: left;
+  padding: clamp(1.25rem, 5vw, 2.8rem);
+  border-top: 3px solid var(--red);
+  background: linear-gradient(135deg, #0a0c10 30%, #101218f7);
+}
+
+#home-panel h1 {
+  font-style: italic;
+  font-size: clamp(3.5rem, 12vw, 7rem);
+  letter-spacing: -0.065em;
+  line-height: 0.88;
+  white-space: nowrap;
+}
+
+#home-panel .overlay-actions .action-btn {
+  text-align: left;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+#circuits-panel h1, #result-panel h1 {
+  letter-spacing: 0.01em;
+}
+
+#result-panel {
+  border-top: 3px solid var(--red);
 }
 
 .overlay-lead {
@@ -695,76 +745,34 @@ canvas {
 
 .wheel-dash {
   position: relative;
-  z-index: 2;
   margin: 0 auto;
-  width: min(720px, 100%);
-  padding: 0 0.75rem 0.55rem;
+  width: min(400px, 100%);
+  padding: 0 0.75rem max(0.55rem, env(safe-area-inset-bottom));
   pointer-events: none;
-}
-
-.rev-leds {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-  margin: 0 auto 0.35rem;
-  padding: 0.25rem 0.5rem;
-  width: min(420px, 90%);
-  background: rgba(8, 10, 14, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 4px 4px 0 0;
-}
-
-.rev-leds span {
-  flex: 1;
-  height: 8px;
-  border-radius: 1px;
-  background: rgba(255, 255, 255, 0.08);
-  transition: background 0.06s linear;
-}
-
-.rev-leds span.on { background: #3ecf6a; }
-.rev-leds span.on:nth-child(n + 8) { background: #e8b84a; }
-.rev-leds span.hot {
-  background: #e10600 !important;
-  box-shadow: 0 0 8px rgba(225, 6, 0, 0.55);
 }
 
 .wheel-body {
   display: grid;
-  grid-template-columns: minmax(88px, 1fr) minmax(200px, 2.2fr) minmax(72px, 1fr);
-  gap: 0.45rem;
-  align-items: stretch;
-  background: linear-gradient(180deg, #1a1d24 0%, #0c0e12 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-bottom: none;
-  border-radius: 18px 18px 0 0;
-  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  padding: 0.55rem 0.65rem 0.7rem;
-  clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
+  gap: 0.35rem;
 }
 
-.wheel-grip {
-  min-height: 4.5rem;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #2a2e36, #121418);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
+.wheel-grip { display: none; }
 
-.wheel-grip.left {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: auto;
-  padding: 0.25rem;
-}
+@media (pointer: coarse), (max-width: 700px) {
+  .mode-race .wheel-grip.left {
+    display: flex;
+    justify-content: center;
+    padding: 0.1rem;
+    pointer-events: none;
+  }
 
-.wheel-grip.right {
-  background: repeating-linear-gradient(135deg, #1c2028 0 6px, #14171c 6px 12px);
+  #ui.mode-race .wheel-grip.left .touch-pad { pointer-events: none; }
+  #ui.mode-race .wheel-grip.left .touch-btn { pointer-events: auto; }
 }
 
 .wheel-screen {
-  background: #07090c;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(7, 9, 12, 0.89);
+  border: 1px solid var(--panel-border);
   border-radius: 8px;
   padding: 0.4rem 0.55rem 0.45rem;
   display: flex;
@@ -836,7 +844,7 @@ canvas {
 
 .gear-value {
   font-family: var(--font-display);
-  font-size: clamp(1.8rem, 5vw, 2.4rem);
+  font-size: clamp(1.1rem, 3vw, 1.55rem);
   font-weight: 700;
   color: #fff;
   line-height: 1;
@@ -957,7 +965,7 @@ canvas {
 /* F1 start lights — red → yellow → green */
 .start-lights {
   position: absolute;
-  top: 36%;
+  top: 25%;
   left: 50%;
   transform: translateX(-50%) translateY(-8px);
   z-index: 240;
@@ -1072,5 +1080,12 @@ canvas {
 
   .learn-meter-top {
     letter-spacing: 0.05em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -2,8 +2,7 @@ import { FastBrain } from "./FastBrain";
 import { FastTrack } from "./FastTrack";
 import { BRAIN_HIDDEN, DRIVE, senseInputSize, steerAuthority } from "./driveParams";
 
-export type AgentState = {
-  brain: FastBrain;
+export type LapState = {
   x: number;
   z: number;
   yaw: number;
@@ -20,7 +19,11 @@ export type AgentState = {
   lastThrottle: number;
   lastBrake: number;
   crashed: boolean;
-  /** Analytic teacher — drives well on any layout and imitates into its brain. */
+};
+
+export type AgentState = LapState & {
+  brain: FastBrain;
+  /** Analytic teacher that generates imitation examples. */
   coach: boolean;
 };
 
@@ -28,12 +31,18 @@ const RAYS = DRIVE.rayCount;
 export const FAST_INPUTS = senseInputSize();
 export const POLICY_STEP_SECONDS = 1 / 48;
 
-export type PolicyLap = {
-  readonly state: AgentState;
+export type LapControls = { throttle: number; steer: number; brake: number };
+
+export type TimedLap<State extends LapState = LapState> = {
+  readonly state: State;
   readonly done: boolean;
   readonly lapTime: number | null;
+  /** Interpolated finish time for races that end on the same simulation tick. */
+  readonly crossingTime: number | null;
   step(): void;
 };
+
+export type PolicyLap = TimedLap<AgentState>;
 
 export class FastTrainer {
   track: FastTrack;
@@ -93,18 +102,20 @@ export class FastTrainer {
   }
 
   private spawn(brain: FastBrain, lane: number, gridIndex = 0, coach = false, along = gridIndex % 4): AgentState {
-    // Small stagger so the swarm is readable without skipping early checkpoints
+    return { ...this.createLapState(lane, along, 5 + (gridIndex % 3)), brain, coach };
+  }
+
+  private createLapState(lane: number, along: number, speed: number): LapState {
     const s = this.track.getSpawn(lane, along);
     let checkpoint = 0;
     while (checkpoint < this.checkpoints.length && s.progress >= this.checkpoints[checkpoint]) {
       checkpoint += 1;
     }
     return {
-      brain,
       x: s.x,
       z: s.z,
       yaw: s.yaw,
-      speed: 5 + (gridIndex % 3),
+      speed,
       alive: true,
       progress: s.progress,
       bestProgress: s.progress,
@@ -117,7 +128,6 @@ export class FastTrainer {
       lastThrottle: 0,
       lastBrake: 0,
       crashed: false,
-      coach,
     };
   }
 
@@ -283,38 +293,56 @@ export class FastTrainer {
     if (!(a.coach && a.speed < 3)) {
       steer *= steerAuthority(a.speed);
     }
-    this.integrate(a, dt, throttle, steer, brake, this.frame, true);
+    this.integrate(a, dt, throttle, steer, brake, this.frame, a.brain);
     if (a.laps >= 1) this.finishedLapThisGen = true;
   }
 
-  /** Runs a frozen policy with the same collision, acceleration and steering model as training. */
+  /** The rival and Watch run the same frozen checkpoint and qualifying start. */
   startPolicyLap(brain: FastBrain, lane = 0): PolicyLap {
     const state = this.spawn(brain.clone(), lane, 0, false, -3);
+    return this.startTimedLap(state, () => {
+      this.sense(state);
+      state.brain.think(this.input, this.out);
+      return { throttle: this.out[0], steer: this.out[1], brake: this.out[2] };
+    });
+  }
+
+  startManualLap(readControls: () => LapControls, lane: number): TimedLap {
+    return this.startTimedLap(this.createLapState(lane, -3, 5), readControls);
+  }
+
+  private startTimedLap<State extends LapState>(state: State, readControls: () => LapControls): TimedLap<State> {
     const maxTicks = Math.ceil(Math.max(75, this.track.totalLength / 8) / POLICY_STEP_SECONDS);
     let frame = 0;
     let lapTime: number | null = null;
+    let crossingTime: number | null = null;
     let done = false;
     return {
       state,
       get done() { return done; },
       get lapTime() { return lapTime; },
+      get crossingTime() { return crossingTime; },
       step: () => {
         if (done) return;
         frame += 1;
-        this.sense(state);
-        const controls = state.brain.think(this.input, this.out);
-        const steer = controls[1] * steerAuthority(state.speed);
-        this.integrate(state, POLICY_STEP_SECONDS, controls[0], steer, controls[2], frame, false);
-        if (state.laps > 0) lapTime = frame * POLICY_STEP_SECONDS;
+        const before = state.progress;
+        const { throttle, steer, brake } = readControls();
+        this.integrate(state, POLICY_STEP_SECONDS, throttle, steer * steerAuthority(state.speed), brake, frame, null);
+        if (state.laps > 0) {
+          lapTime = frame * POLICY_STEP_SECONDS;
+          const fraction = (1 - before) / (1 - before + state.progress);
+          crossingTime = (frame - 1 + fraction) * POLICY_STEP_SECONDS;
+        }
         done = lapTime !== null || !state.alive || frame === maxTicks;
       },
     };
   }
 
   private integrate(
-    a: AgentState, dt: number, throttle: number, steer: number, brake: number,
-    frame: number, training: boolean,
+    a: LapState, dt: number, throttle: number, steer: number, brake: number,
+    frame: number, trainingBrain: FastBrain | null,
   ) {
+    const training = trainingBrain !== null;
     a.lastSteer = steer;
     a.lastThrottle = throttle;
     a.lastBrake = brake;
@@ -359,7 +387,7 @@ export class FastTrainer {
         a.crashed = true;
         a.progress = hit.progress;
         if (training) {
-          a.brain.learnFromCrash(this.input, a.lastSteer, hit.progress, hit.lateral);
+          trainingBrain.learnFromCrash(this.input, a.lastSteer, hit.progress, hit.lateral);
         }
         this.score(a, hit.progress);
         return;
@@ -407,7 +435,7 @@ export class FastTrainer {
     }
   }
 
-  private score(a: AgentState, progress: number, center = 0.5, speed = 0, spinPenalty = 0) {
+  private score(a: LapState, progress: number, center = 0.5, speed = 0, spinPenalty = 0) {
     a.score =
       a.laps * 50 +
       a.checkpoint * 1.2 +
