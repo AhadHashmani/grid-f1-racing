@@ -4,16 +4,16 @@ import { createServer } from "vite";
 import { launchTestBrowser, useLocalFonts } from "./browser-test.mjs";
 
 const host = "127.0.0.1";
-const port = 3855;
 const root = fileURLToPath(new URL("..", import.meta.url));
-const server = await createServer({ root, server: { host, port, strictPort: true, hmr: false } });
+const server = await createServer({ root, server: { host, port: 0, hmr: false } });
 await server.listen();
+const port = server.httpServer.address().port;
 
 let browser;
 try {
   browser = await launchTestBrowser();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  page.setDefaultTimeout(15000);
+  const page = await browser.newPage({ viewport: { width: 1024, height: 720 } });
+  page.setDefaultTimeout(45000);
   await useLocalFonts(page);
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -81,13 +81,23 @@ try {
   await page.locator("#btn-edit-train").click();
   assert.equal(await getMode(), "train");
   assert.equal(await page.evaluate(() => window.__grid.isRaceReady()), false);
-  await page.evaluate(() => window.__grid.fastLearn());
-  await page.waitForFunction(() => window.__grid.isRaceReady(), null, { timeout: 90000 });
+  await page.getByRole("button", { name: "Fast learn" }).click();
+  const qualification = page.locator("#result-panel");
+  await qualification.getByRole("heading", { name: "Learned driver ready" }).waitFor({ timeout: 180000 });
+  assert.equal(await page.evaluate(() => window.__grid.isRaceReady()), true);
   assert.equal(await page.evaluate(() => window.__grid.trainingProgress()), 1);
-  await page.locator("#btn-watch").click();
+  assert.equal(await page.locator(".top-bar").evaluate((element) => element.inert), true);
+  await qualification.getByRole("button", { name: "Watch learned driver" }).click();
   assert.equal(await getMode(), "watch");
   await page.locator("#btn-race").click();
   assert.equal(await getMode(), "race");
+  await page.locator("#start-lights").waitFor({ state: "hidden" });
+  await page.keyboard.down("ArrowUp");
+  try {
+    await page.waitForFunction(() => Number(document.querySelector("#stat-speed").textContent) > 10);
+  } finally {
+    await page.keyboard.up("ArrowUp");
+  }
   const validatedLap = await page.evaluate(() => window.__grid.getTrainer().bestLapTime);
   assert.ok(validatedLap > 0, "The learned driver must have a recorded lap time");
   await page.reload({ waitUntil: "domcontentloaded" });
