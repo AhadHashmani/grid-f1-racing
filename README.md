@@ -1,5 +1,7 @@
 # GRID — F1 Neuro Racing
 
+[Play GRID on GitHub Pages](https://ahadhashmani.github.io/grid-f1-racing/)
+
 Shape a circuit, watch a swarm of neural cars train, then drive against an assisted opponent.
 
 ## Run locally
@@ -39,4 +41,4 @@ On Linux CI, install Chromium and its system dependencies with `npx playwright i
 
 Run `npm ci` and `npm run build`, then upload the contents of `dist/` to a static web host. Serve `index.html` at the chosen directory URL with a trailing slash. The build uses relative assets, so the same files work at a domain root or in a project directory. Use `npm run preview` to check the production files locally.
 
-The **Verify and deploy GRID** GitHub workflow checks pull requests and pushes to `main` and uploads a `grid-static-site` artifact. For Vercel deployment from `main`, configure a `VERCEL_TOKEN` repository secret and the `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` repository variables. On Vercel, select the Vite preset with `npm run build` as the build command and `dist` as the output directory.
+The **Verify and deploy GRID** workflow checks pull requests, uploads a `grid-static-site` artifact, and publishes passing builds from `main` to GitHub Pages. In the repository’s Pages settings, select **GitHub Actions** as the source. For optional Vercel deployment from `main`, configure a `VERCEL_TOKEN` repository secret and the `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` repository variables. On Vercel, select the Vite preset with `npm run build` as the build command and `dist` as the output directory.
