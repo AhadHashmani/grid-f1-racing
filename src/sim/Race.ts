@@ -13,7 +13,7 @@ export class Race {
   constructor(track: FastTrack, champion: FastBrain, readControls: () => LapControls) {
     const simulation = new FastTrainer(track);
     this.player = simulation.startManualLap(readControls, -1.6);
-    this.rival = simulation.startPolicyLap(champion);
+    this.rival = simulation.startPolicyLap(champion, 0, true);
   }
 
   step() {

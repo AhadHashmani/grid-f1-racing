@@ -90,6 +90,9 @@ test("Monza seed 42 qualifies a frozen policy and restores its exact replay", (t
   assert.deepEqual(replay.state.brain.toJSON(), weights, "weights stay frozen throughout evaluation");
 
   const race = new Race(track, trainer.champion, () => ({ throttle: 1, steer: 0, brake: 0 }));
+  while (!race.result && race.player.state.wallContacts === 0) race.step();
+  assert.ok(race.player.state.wallContacts > 0, "the manual driver touched the wall");
+  assert.equal(race.player.state.alive, true, "wall contact scrubs speed and keeps the race playable");
   while (!race.result) race.step();
   assert.equal(race.result, "rival", "an opponent can end the race by crossing the finish line");
   assert.equal(race.rival.lapTime, time, "race and qualification use the same lap ticks");

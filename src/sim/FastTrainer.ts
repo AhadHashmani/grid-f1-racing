@@ -19,6 +19,7 @@ export type LapState = {
   lastThrottle: number;
   lastBrake: number;
   crashed: boolean;
+  wallContacts: number;
 };
 
 export type AgentState = LapState & {
@@ -128,6 +129,7 @@ export class FastTrainer {
       lastThrottle: 0,
       lastBrake: 0,
       crashed: false,
+      wallContacts: 0,
     };
   }
 
@@ -298,20 +300,24 @@ export class FastTrainer {
   }
 
   /** The rival and Watch run the same frozen checkpoint and qualifying start. */
-  startPolicyLap(brain: FastBrain, lane = 0): PolicyLap {
+  startPolicyLap(brain: FastBrain, lane = 0, recoverOnContact = false): PolicyLap {
     const state = this.spawn(brain.clone(), lane, 0, false, -3);
     return this.startTimedLap(state, () => {
       this.sense(state);
       state.brain.think(this.input, this.out);
       return { throttle: this.out[0], steer: this.out[1], brake: this.out[2] };
-    });
+    }, recoverOnContact);
   }
 
   startManualLap(readControls: () => LapControls, lane: number): TimedLap {
-    return this.startTimedLap(this.createLapState(lane, -3, 5), readControls);
+    return this.startTimedLap(this.createLapState(lane, -3, 5), readControls, true);
   }
 
-  private startTimedLap<State extends LapState>(state: State, readControls: () => LapControls): TimedLap<State> {
+  private startTimedLap<State extends LapState>(
+    state: State,
+    readControls: () => LapControls,
+    recoverOnContact: boolean,
+  ): TimedLap<State> {
     const maxTicks = Math.ceil(Math.max(75, this.track.totalLength / 8) / POLICY_STEP_SECONDS);
     let frame = 0;
     let lapTime: number | null = null;
@@ -327,7 +333,8 @@ export class FastTrainer {
         frame += 1;
         const before = state.progress;
         const { throttle, steer, brake } = readControls();
-        this.integrate(state, POLICY_STEP_SECONDS, throttle, steer * steerAuthority(state.speed), brake, frame, null);
+        this.integrate(state, POLICY_STEP_SECONDS, throttle, steer * steerAuthority(state.speed), brake, frame,
+          null, recoverOnContact);
         if (state.laps > 0) {
           lapTime = frame * POLICY_STEP_SECONDS;
           const fraction = (1 - before) / (1 - before + state.progress);
@@ -340,7 +347,7 @@ export class FastTrainer {
 
   private integrate(
     a: LapState, dt: number, throttle: number, steer: number, brake: number,
-    frame: number, trainingBrain: FastBrain | null,
+    frame: number, trainingBrain: FastBrain | null, recoverOnContact = false,
   ) {
     const training = trainingBrain !== null;
     a.lastSteer = steer;
@@ -382,6 +389,12 @@ export class FastTrainer {
       a.x = hit.x;
       a.z = hit.z;
       if (hit.hit) {
+        a.wallContacts += 1;
+        if (recoverOnContact) {
+          this.scrubWallContact(a, hit.progress, hit.lateral, hit.breach);
+          if (frame - a.lastCpFrame > 480) a.alive = false;
+          return;
+        }
         a.speed = 0;
         a.alive = false;
         a.crashed = true;
@@ -433,6 +446,16 @@ export class FastTrainer {
       a.alive = false;
       a.crashed = true;
     }
+  }
+
+  private scrubWallContact(a: LapState, progress: number, lateral: number, breach: boolean) {
+    const { tx, tz, nx, nz } = this.track.sampleAtProgress(progress);
+    const side = Math.sign(lateral);
+    const direction = Math.sin(a.yaw) * tx + Math.cos(a.yaw) * tz < 0 ? -1 : 1;
+    const away = Math.atan2(tx * direction - nx * side * 0.4, tz * direction - nz * side * 0.4);
+    const correction = Math.atan2(Math.sin(away - a.yaw), Math.cos(away - a.yaw));
+    a.yaw += Math.max(-0.27, Math.min(0.27, correction * 0.45));
+    a.speed *= breach ? 0.35 : 0.62;
   }
 
   private score(a: LapState, progress: number, center = 0.5, speed = 0, spinPenalty = 0) {

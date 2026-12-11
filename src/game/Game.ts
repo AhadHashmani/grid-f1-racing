@@ -41,6 +41,7 @@ export class Game {
   private rival: Car | null = null;
   private race: Race | null = null;
   private raceAccumulator = 0;
+  private contactFlashCooldown = 0;
   private raceCamera: "chase" | "cockpit" = "chase";
   private steering = 0;
   private watchCar: Car | null = null;
@@ -797,6 +798,7 @@ export class Game {
     }
 
     this.steering = 0;
+    this.contactFlashCooldown = 0;
     this.race = new Race(this.driveTrack, brain, () => {
       const input = this.input.getRacingControls();
       const steer = Number(input.left) - Number(input.right);
@@ -1047,7 +1049,8 @@ export class Game {
       return;
     }
 
-    const wasAlive = race.player.state.alive;
+    const previousContacts = race.player.state.wallContacts;
+    this.contactFlashCooldown = Math.max(0, this.contactFlashCooldown - dt);
     this.raceAccumulator += dt;
     while (this.raceAccumulator >= POLICY_STEP_SECONDS && !race.result) {
       race.step();
@@ -1056,11 +1059,12 @@ export class Game {
     }
     this.syncLapCar(player, race.player);
     this.syncLapCar(rival, race.rival);
-    if (wasAlive && !race.player.state.alive) {
+    if (race.player.state.wallContacts > previousContacts && this.contactFlashCooldown === 0) {
+      this.contactFlashCooldown = 0.35;
       this.hud.flashImpact();
-      this.hud.showBanner("Your lap is incomplete · the champion is still driving");
       this.chase.addShake(0.55);
-      this.sparks.burst(player.position.x, player.groundY + 0.25, player.position.z, 0, 0, 0.75);
+      const direction = this.track.sampleAtProgress(player.lastProgress).normal;
+      this.sparks.burst(player.position.x, player.groundY + 0.25, player.position.z, direction.x, direction.z, 0.75);
     }
     this.chase.update(player, dt);
 
