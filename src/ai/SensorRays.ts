@@ -22,6 +22,7 @@ export class SensorRays {
         linewidth: 2,
       });
       const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
       this.lines.push(line);
       this.group.add(line);
     }
@@ -42,18 +43,20 @@ export class SensorRays {
     z: number,
     yaw: number,
     distances: ArrayLike<number>,
-    maxRange = DRIVE.rayRange,
+    heightAt: (x: number, z: number) => number,
   ) {
     const spread = DRIVE.raySpread;
     for (let i = 0; i < this.rayCount; i++) {
       const t = i / (this.rayCount - 1);
       const rel = spread / 2 - spread * t;
       const ang = yaw + rel;
-      const len = Math.max(0.35, (distances[i] ?? 0) * maxRange);
+      const len = 0.45 + (distances[i] ?? 0) * (DRIVE.rayRange - 0.45);
+      const endX = x + Math.sin(ang) * len;
+      const endZ = z + Math.cos(ang) * len;
       const line = this.lines[i];
       const pos = line.geometry.attributes.position as THREE.BufferAttribute;
-      pos.setXYZ(0, x, y + 0.45, z);
-      pos.setXYZ(1, x + Math.sin(ang) * len, y + 0.45, z + Math.cos(ang) * len);
+      pos.setXYZ(0, x, y, z);
+      pos.setXYZ(1, endX, heightAt(endX, endZ), endZ);
       pos.needsUpdate = true;
       const mat = line.material as THREE.LineBasicMaterial;
       const d = distances[i] ?? 1;

@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { senseForDisplay } from "../ai/FastDriver";
 import { SensorRays } from "../ai/SensorRays";
 import { Trainer } from "../ai/Trainer";
 import { ChaseCamera } from "../camera/ChaseCamera";
 import { Car } from "../car/Car";
+import { roadPose } from "../car/RoadPose";
 import { CrashSparks } from "../fx/CrashSparks";
+import type { JoltDebris } from "../fx/JoltDebris";
 import { TrainAura } from "../fx/TrainAura";
 import { Input } from "../input/Input";
 import { FastTrack } from "../sim/FastTrack";
@@ -41,7 +42,7 @@ export class Game {
   private rival: Car | null = null;
   private race: Race | null = null;
   private raceAccumulator = 0;
-  private contactFlashCooldown = 0;
+  private impactCooldown = 0;
   private raceCamera: "chase" | "cockpit" = "chase";
   private steering = 0;
   private watchCar: Car | null = null;
@@ -60,7 +61,8 @@ export class Game {
   private circuitIndex = 0;
   private leaderPulse = 0;
   private sensorRays = new SensorRays(DRIVE.rayCount);
-  private senseBuf = new Float32Array(DRIVE.rayCount);
+  private watchCoach = false;
+  private learningFocus = 0;
   /** Same geometry the brains trained on — used for race/watch sensing. */
   private driveTrack: FastTrack | null = null;
   private colors = [0xe10600, 0x00d2be, 0xff8700, 0x3b82f6, 0xa855f7, 0xf43f5e, 0x22c55e, 0xeab308];
@@ -70,6 +72,8 @@ export class Game {
   private sunLight: THREE.DirectionalLight | null = null;
   private arenaProps = new THREE.Group();
   private sparks = new CrashSparks();
+  private debris: JoltDebris | null = null;
+  private requestedDebris = false;
   private trainAura = new TrainAura(80);
   private fillLight: THREE.DirectionalLight | null = null;
 
@@ -198,6 +202,7 @@ export class Game {
     const self = this;
     (window as unknown as { __grid?: object }).__grid = {
       getMode: () => self.mode,
+      impactEffectsReady: () => self.debris !== null,
       randomTrack: () => self.handleAction("random-track"),
       startEdit: () => self.handleAction("start-edit"),
       startTrain: () => self.handleAction("start-train"),
@@ -591,6 +596,10 @@ export class Game {
       case "retry-race":
         this.setMode("race");
         break;
+      case "lab-focus":
+        this.watchCoach = !this.watchCoach;
+        this.chase.reset();
+        break;
       case "switch-camera":
         this.switchRaceCamera();
         break;
@@ -646,12 +655,17 @@ export class Game {
     this.driveTrack = new FastTrack(this.track.controlPoints, this.track.width);
   }
 
-  /** Seat the car on the ribbon — wheelbase-averaged height + true pitch. */
+  private surfacePose(x: number, z: number, yaw: number, progress: number) {
+    const track = this.driveTrack;
+    if (!track) return this.track.rideAtProgress(progress);
+    return roadPose(x, z, yaw, (px, pz) => this.track.heightAtProgress(track.surfaceProgress(px, pz, progress)));
+  }
+
   private syncCarToTrack(car: Car) {
-    const ride = this.track.rideAtProgress(car.lastProgress);
-    car.groundY = ride.y;
-    car.pitch = ride.pitch;
-    car.position.y = ride.y;
+    const { y, pitch } = this.surfacePose(car.position.x, car.position.z, car.yaw, car.lastProgress);
+    car.groundY = y;
+    car.pitch = pitch;
+    car.position.y = y;
     car.syncMesh();
   }
 
@@ -797,8 +811,9 @@ export class Game {
       return;
     }
 
+    this.prepareDebris();
     this.steering = 0;
-    this.contactFlashCooldown = 0;
+    this.impactCooldown = 0;
     this.race = new Race(this.driveTrack, brain, () => {
       const input = this.input.getRacingControls();
       const steer = Number(input.left) - Number(input.right);
@@ -824,7 +839,22 @@ export class Game {
     this.hud.showStartLights("red");
   }
 
+  private prepareDebris() {
+    if (this.requestedDebris) return;
+    this.requestedDebris = true;
+    void import("../fx/loadJoltDebris")
+      .then(({ loadJoltDebris }) => loadJoltDebris())
+      .then((debris) => {
+        this.debris = debris;
+        this.scene.add(debris.group);
+      })
+      .catch(() => {
+        // The lightweight spark effect still works when WebAssembly is unavailable.
+      });
+  }
+
   private clearCars() {
+    this.debris?.clear();
     this.trainAura.clear();
     this.trainAura.setVisible(false);
     const geometries = new Set<THREE.BufferGeometry>();
@@ -856,9 +886,18 @@ export class Game {
   }
 
   private syncVisualFromFast() {
-    const agents = this.trainer.fast?.agents;
-    if (!agents) return;
-    const leader = this.trainer.fast?.leaderIndex ?? 0;
+    const trainer = this.trainer.fast;
+    if (!trainer) return;
+    const { agents } = trainer;
+    let leader = trainer.leaderIndex;
+    let score = -Infinity;
+    for (let i = 0; i < agents.length; i++) {
+      const agent = agents[i];
+      if (!agent.alive || agent.coach !== this.watchCoach || agent.score <= score) continue;
+      score = agent.score;
+      leader = i;
+    }
+    this.learningFocus = leader;
     this.leaderPulse = (this.leaderPulse + 0.08) % (Math.PI * 2);
     this.trainAura.setVisible(true);
 
@@ -876,7 +915,7 @@ export class Game {
       const car = this.visualCars[i];
       if (!a) continue;
       const progress = a.progress ?? 0;
-      const ride = this.track.rideAtProgress(progress);
+      const ride = this.surfacePose(a.x, a.z, a.yaw, progress);
       car.groundY = ride.y;
       car.pitch = ride.pitch;
       car.position.set(a.x, ride.y, a.z);
@@ -892,22 +931,17 @@ export class Game {
       this.trainAura.updateCar(i, a.x, ride.y, a.z, a.alive, isLeader, fitness);
     }
 
-    // Sensor rays every other frame — big CPU win, still readable
     const lead = agents[leader];
-    if (lead?.alive && (this.frameCount & 1) === 0) {
-      senseForDisplay(
-        lead.x,
-        lead.z,
-        lead.yaw,
-        lead.speed,
-        this.track,
-        this.senseBuf,
-        this.trainer.fast?.track ?? this.driveTrack,
-      );
-      const ly = this.track.rideAtProgress(lead.progress ?? 0).y;
-      this.sensorRays.update(lead.x, ly + 0.35, lead.z, lead.yaw, this.senseBuf);
+    if (lead?.alive) {
+      const reading = lead.telemetry;
+      const y = this.track.heightAtProgress(reading.progress);
+      this.sensorRays.update(reading.x, y + 0.35, reading.z, reading.yaw, reading.input, (x, z) => {
+        const progress = trainer.track.surfaceProgress(x, z, reading.progress);
+        return this.track.heightAtProgress(progress) + 0.35;
+      });
       this.sensorRays.setVisible(true);
-    } else if (!lead?.alive) {
+      if (this.frameCount % 6 === 0) this.hud.trainingLab.update(trainer, lead, leader, this.watchCoach);
+    } else {
       this.sensorRays.setVisible(false);
     }
   }
@@ -931,6 +965,7 @@ export class Game {
     this.frameCount += 1;
 
     this.sparks.update(dt);
+    this.debris?.update(dt);
 
     if (this.introCar) {
       this.frameIntro();
@@ -947,7 +982,7 @@ export class Game {
       this.chase.camera.lookAt(this.overviewCenter);
     } else if (this.mode === "train") {
       this.updateTraining(dt);
-      const leader = this.visualCars[this.trainer.fast?.leaderIndex ?? 0];
+      const leader = this.visualCars[this.learningFocus];
       if (leader) this.chase.update(leader, dt);
     } else if (this.mode === "watch") {
       this.updateWatch(dt);
@@ -998,7 +1033,7 @@ export class Game {
       this.watchAccumulator -= POLICY_STEP_SECONDS;
     }
     this.sessionTime = lap.state.framesAlive * POLICY_STEP_SECONDS;
-    this.syncLapCar(car, lap);
+    this.syncLapCar(car, lap, dt);
     this.chase.update(car, dt);
     if (lap.done) {
       const time = lap.lapTime;
@@ -1015,7 +1050,7 @@ export class Game {
     }
   }
 
-  private syncLapCar(car: Car, lap: TimedLap) {
+  private syncLapCar(car: Car, lap: TimedLap, dt = 0) {
     const state = lap.state;
     car.position.x = state.x;
     car.position.z = state.z;
@@ -1024,6 +1059,7 @@ export class Game {
     car.alive = state.alive;
     car.lapCount = state.laps;
     car.lastProgress = state.progress;
+    car.updateWheels(dt, state.lastSteer);
     this.syncCarToTrack(car);
   }
 
@@ -1050,21 +1086,24 @@ export class Game {
     }
 
     const previousContacts = race.player.state.wallContacts;
-    this.contactFlashCooldown = Math.max(0, this.contactFlashCooldown - dt);
+    this.impactCooldown = Math.max(0, this.impactCooldown - dt);
     this.raceAccumulator += dt;
     while (this.raceAccumulator >= POLICY_STEP_SECONDS && !race.result) {
       race.step();
       this.raceAccumulator -= POLICY_STEP_SECONDS;
       this.sessionTime += POLICY_STEP_SECONDS;
     }
-    this.syncLapCar(player, race.player);
-    this.syncLapCar(rival, race.rival);
-    if (race.player.state.wallContacts > previousContacts && this.contactFlashCooldown === 0) {
-      this.contactFlashCooldown = 0.35;
-      this.hud.flashImpact();
-      this.chase.addShake(0.55);
-      const direction = this.track.sampleAtProgress(player.lastProgress).normal;
-      this.sparks.burst(player.position.x, player.groundY + 0.25, player.position.z, direction.x, direction.z, 0.75);
+    this.syncLapCar(player, race.player, dt);
+    this.syncLapCar(rival, race.rival, dt);
+    const contact = race.player.state.lastContact;
+    if (contact && race.player.state.wallContacts > previousContacts && this.impactCooldown === 0) {
+      this.impactCooldown = contact.strength > 0.55 ? 0.32 : 0.13;
+      this.chase.addShake(contact.strength * 0.25);
+      const { y, pitch } = this.surfacePose(contact.x, contact.z, player.yaw, player.lastProgress);
+      this.sparks.burst(contact.x, y + 0.15, contact.z, contact.nx, contact.nz, contact.strength);
+      if (contact.strength > 0.5) {
+        this.debris?.burst({ ...contact, y, pitch, yaw: player.yaw });
+      }
     }
     this.chase.update(player, dt);
 

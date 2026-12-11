@@ -40,6 +40,9 @@ export class Car {
   groundY = 0;
   private baseOpacityMaterials: OpacityMaterial[] = [];
   private scrapeCooldown = 0;
+  private wheelSpin = 0;
+  private readonly wheelMeshes: (THREE.Object3D | undefined)[];
+  private readonly frontKnuckles: (THREE.Object3D | undefined)[];
 
   constructor(
     color = 0xe10600,
@@ -55,6 +58,8 @@ export class Car {
     this.acceleration = acceleration;
     this.brakeMult = brakeMult;
     this.mesh = createF1CarMesh(color, detailed);
+    this.wheelMeshes = detailed ? [0, 1, 2, 3].map((index) => this.mesh.getObjectByName(`wheel-spin-${index}`)) : [];
+    this.frontKnuckles = detailed ? [0, 1].map((index) => this.mesh.getObjectByName(`steering-knuckle-${index}`)) : [];
     this.cacheMaterials();
   }
 
@@ -94,6 +99,12 @@ export class Car {
     this.syncMesh();
   }
 
+  updateWheels(dt: number, steering: number) {
+    this.wheelSpin = (this.wheelSpin + this.speed * dt / 0.373) % (Math.PI * 2);
+    this.wheelMeshes.forEach((wheel) => { if (wheel) wheel.rotation.x = this.wheelSpin; });
+    this.frontKnuckles.forEach((knuckle) => { if (knuckle) knuckle.rotation.y = steering * 0.23; });
+  }
+
   setGhost(ghost: boolean) {
     if (this.translucent === ghost) return; // skip redundant material uploads (perf)
     this.translucent = ghost;
@@ -110,7 +121,7 @@ export class Car {
    */
   syncMeshFast() {
     this.mesh.position.set(this.position.x, this.groundY, this.position.z);
-    this.mesh.rotation.set(-this.pitch, this.yaw, 0);
+    this.mesh.rotation.set(-this.pitch, this.yaw, 0, "YXZ");
   }
 
   syncMesh() {
@@ -137,6 +148,7 @@ export class Car {
       -this.pitch + shakePitch,
       this.yaw,
       this.steerInput * -0.035 * lean + shakeRoll,
+      "YXZ",
     );
   }
 

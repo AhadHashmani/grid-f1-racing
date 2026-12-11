@@ -918,24 +918,6 @@ canvas {
   .fpv-frame { height: 48%; }
 }
 
-.impact-flash {
-  position: absolute;
-  inset: 0;
-  z-index: 200;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, rgba(225, 6, 0, 0.28), transparent 60%);
-  opacity: 0;
-}
-
-.impact-flash.show {
-  animation: impactPulse 0.35s ease-out;
-}
-
-@keyframes impactPulse {
-  0% { opacity: 0.85; }
-  100% { opacity: 0; }
-}
-
 .race-banner {
   display: none;
   grid-column: 1 / -1;
@@ -1088,4 +1070,41 @@ canvas {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.training-lab {
+  position: absolute;
+  z-index: 10;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  width: min(20.5rem, calc(100vw - 1.5rem));
+  max-height: min(65dvh, 28rem);
+  overflow: auto;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: #0c0f15ef;
+  pointer-events: auto;
+  font-size: 0.75rem;
+}
+
+.training-lab summary { padding: 0.7rem 0.85rem; cursor: pointer; font-weight: 700; }
+.lab-content { padding: 0 0.85rem 0.8rem; }
+.lab-state { color: #91e9de; margin-bottom: 0.4rem; }
+.lab-focus, .lab-label { display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; }
+.lab-label { margin: 0.55rem 0 0.25rem; font-weight: 700; }
+.lab-label span, .lab-features { color: var(--muted); font-size: 0.67rem; font-weight: 400; }
+.lab-rays, .lab-neurons { display: grid; align-items: end; gap: 3px; }
+.lab-rays { height: 1.65rem; grid-template-columns: repeat(21, 1fr); }
+.lab-rays span { height: var(--clearance, 9%); background: var(--ray-color, #6ce5d5); border-radius: 2px; }
+.lab-features { display: flex; flex-wrap: wrap; gap: 0.2rem 0.65rem; margin-top: 0.45rem; }
+.lab-neurons { grid-template-columns: repeat(12, 1fr); }
+.lab-neurons span { min-height: 0.45rem; border-radius: 2px; background: #161c24; }
+.lab-controls { width: 100%; border-collapse: collapse; margin-top: 0.65rem; font-variant-numeric: tabular-nums; }
+.lab-controls th, .lab-controls td { padding: 0.18rem 0; text-align: right; }
+.lab-controls th:first-child { text-align: left; }
+.lab-controls thead { border-bottom: 1px solid var(--panel-border); color: var(--muted); }
+.mode-train .cockpit { display: none; }
+
+@media (max-width: 700px) {
+  .training-lab { width: calc(100vw - 1.5rem); max-height: 47dvh; }
 }

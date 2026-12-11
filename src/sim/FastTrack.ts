@@ -240,6 +240,18 @@ export class FastTrack {
     };
   }
 
+  /** Interpolated longitudinal position for mesh contact and elevation. */
+  surfaceProgress(x: number, z: number, preferProgress: number): number {
+    const index = this.projectIndex(x, z, preferProgress);
+    const total = Math.max(this.totalLength, 1);
+    const count = this.sx.length;
+    const offset = (x - this.sx[index]) * this.stx[index] + (z - this.sz[index]) * this.stz[index];
+    const previous = index > 0 ? this.sdist[index] - this.sdist[index - 1] : total - this.sdist[count - 1];
+    const next = (this.sdist[index + 1] ?? total) - this.sdist[index];
+    const distance = this.sdist[index] + Math.max(-previous, Math.min(next, offset));
+    return ((distance / total) % 1 + 1) % 1;
+  }
+
   /**
    * Clamp to the driveable limit. hit=true when outside car clearance;
    * breach=true when past the asphalt face (true wall phase — race kills on this).

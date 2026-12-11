@@ -20,12 +20,25 @@ export type LapState = {
   lastBrake: number;
   crashed: boolean;
   wallContacts: number;
+  lastContact: { x: number; z: number; nx: number; nz: number; strength: number } | null;
 };
 
 export type AgentState = LapState & {
   brain: FastBrain;
   /** Analytic teacher that generates imitation examples. */
   coach: boolean;
+  telemetry: DriverTelemetry;
+};
+
+export type DriverTelemetry = {
+  x: number;
+  z: number;
+  yaw: number;
+  progress: number;
+  input: Float32Array;
+  hidden: Float32Array;
+  raw: Float32Array;
+  coachBlend: number;
 };
 
 const RAYS = DRIVE.rayCount;
@@ -103,7 +116,17 @@ export class FastTrainer {
   }
 
   private spawn(brain: FastBrain, lane: number, gridIndex = 0, coach = false, along = gridIndex % 4): AgentState {
-    return { ...this.createLapState(lane, along, 5 + (gridIndex % 3)), brain, coach };
+    const lap = this.createLapState(lane, along, 5 + (gridIndex % 3));
+    return {
+      ...lap, brain, coach,
+      telemetry: {
+        x: lap.x, z: lap.z, yaw: lap.yaw, progress: lap.progress,
+        input: new Float32Array(FAST_INPUTS),
+        hidden: new Float32Array(brain.hidden),
+        raw: new Float32Array(3),
+        coachBlend: 0,
+      },
+    };
   }
 
   private createLapState(lane: number, along: number, speed: number): LapState {
@@ -130,6 +153,7 @@ export class FastTrainer {
       lastBrake: 0,
       crashed: false,
       wallContacts: 0,
+      lastContact: null,
     };
   }
 
@@ -242,6 +266,16 @@ export class FastTrainer {
   private stepAgent(a: AgentState, dt: number) {
     if (!a.alive) return;
     const proj0 = this.sense(a);
+    const telemetry = a.telemetry;
+    telemetry.x = a.x;
+    telemetry.z = a.z;
+    telemetry.yaw = a.yaw;
+    telemetry.progress = a.progress;
+    telemetry.input.set(this.input);
+    a.brain.think(this.input, this.out);
+    telemetry.raw.set(this.out);
+    a.brain.copyActivationsTo(telemetry.hidden);
+    telemetry.coachBlend = Number(a.coach);
 
     let throttle: number;
     let steer: number;
@@ -255,7 +289,6 @@ export class FastTrainer {
       steer = this.out[1];
       brake = this.out[2];
     } else {
-      a.brain.think(this.input, this.out);
       a.brain.crashBook.apply(
         proj0.progress,
         proj0.lateral,
@@ -271,6 +304,7 @@ export class FastTrainer {
       if (latN > 0.22 || frontSense < 0.42) {
         this.coachDrive(a, this.out, true);
         const blend = Math.min(0.72, 0.28 + latN * 0.55 + (frontSense < 0.4 ? 0.15 : 0));
+        telemetry.coachBlend = blend;
         throttle = throttle * (1 - blend) + this.out[0] * blend;
         steer = steer * (1 - blend) + this.out[1] * blend;
         brake = brake * (1 - blend) + this.out[2] * blend;
@@ -391,9 +425,8 @@ export class FastTrainer {
       if (hit.hit) {
         a.wallContacts += 1;
         if (recoverOnContact) {
-          this.scrubWallContact(a, hit.progress, hit.lateral, hit.breach);
-          if (frame - a.lastCpFrame > 480) a.alive = false;
-          return;
+          this.slideAlongWall(a, hit, sdt);
+          break;
         }
         a.speed = 0;
         a.alive = false;
@@ -448,14 +481,33 @@ export class FastTrainer {
     }
   }
 
-  private scrubWallContact(a: LapState, progress: number, lateral: number, breach: boolean) {
-    const { tx, tz, nx, nz } = this.track.sampleAtProgress(progress);
-    const side = Math.sign(lateral);
-    const direction = Math.sin(a.yaw) * tx + Math.cos(a.yaw) * tz < 0 ? -1 : 1;
-    const away = Math.atan2(tx * direction - nx * side * 0.4, tz * direction - nz * side * 0.4);
-    const correction = Math.atan2(Math.sin(away - a.yaw), Math.cos(away - a.yaw));
-    a.yaw += Math.max(-0.27, Math.min(0.27, correction * 0.45));
-    a.speed *= breach ? 0.35 : 0.62;
+  private slideAlongWall(a: LapState, hit: ReturnType<FastTrack["resolveMove"]>, dt: number) {
+    const { nx: inwardX, nz: inwardZ } = this.track.sampleAtProgress(hit.progress);
+    const side = Math.sign(hit.lateral) || 1;
+    const nx = inwardX * side;
+    const nz = inwardZ * side;
+    const vx = Math.sin(a.yaw) * a.speed;
+    const vz = Math.cos(a.yaw) * a.speed;
+    const impact = Math.max(0, vx * nx + vz * nz);
+    const tangentX = vx - nx * impact;
+    const tangentZ = vz - nz * impact;
+    const slide = this.track.resolveMove(a.x, a.z,
+      a.x + (tangentX - nx * impact * 0.08) * dt * 0.65,
+      a.z + (tangentZ - nz * impact * 0.08) * dt * 0.65,
+      hit.progress, a.yaw);
+    a.x = slide.x;
+    a.z = slide.z;
+
+    const desired = Math.atan2(tangentX - nx * impact * 0.15, tangentZ - nz * impact * 0.15);
+    const correction = Math.atan2(Math.sin(desired - a.yaw), Math.cos(desired - a.yaw));
+    a.yaw += Math.max(-0.075, Math.min(0.075, correction * 0.22));
+    a.speed = Math.max(0, Math.hypot(tangentX, tangentZ) * 0.94 + impact * 0.04);
+    a.lastContact = {
+      x: hit.x + nx * DRIVE.carHalf,
+      z: hit.z + nz * DRIVE.carHalf,
+      nx, nz,
+      strength: Math.min(1, 0.12 + impact / 13),
+    };
   }
 
   private score(a: LapState, progress: number, center = 0.5, speed = 0, spinPenalty = 0) {
@@ -531,6 +583,10 @@ export class FastTrainer {
       best = Math.max(best, a.bestProgress, a.progress);
     }
     return Math.min(0.98, Math.max(0, best));
+  }
+
+  get learningPhase(): "swarm" | "imitation" | "validation" {
+    return this.distillation ? "imitation" : this.validation ? "validation" : "swarm";
   }
 
   get validationProgress(): number | null {

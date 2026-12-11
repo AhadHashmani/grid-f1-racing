@@ -222,19 +222,29 @@ export function createF1CarMesh(color = 0xe10600, detailed = true): THREE.Group 
     [-0.78, 0.355, -1.2],
     [0.78, 0.355, -1.2],
   ];
-  for (const [x, y, z] of axles) {
+  const spokeGeo = new THREE.BoxGeometry(0.1, 0.032, 0.27);
+  for (const [i, [x, y, z]] of axles.entries()) {
+    const steeringKnuckle = new THREE.Group();
+    steeringKnuckle.name = `steering-knuckle-${i}`;
+    steeringKnuckle.position.set(x, y, z);
+    const wheel = new THREE.Group();
+    wheel.name = `wheel-spin-${i}`;
     const tire = new THREE.Mesh(tireGeo, tireMat);
     tire.rotation.z = Math.PI / 2;
-    tire.position.set(x, y, z);
-    group.add(tire);
-    const rim = new THREE.Mesh(rimGeo, rimMat);
+    const rim = new THREE.Mesh(rimGeo, carbonMat);
     rim.rotation.z = Math.PI / 2;
-    rim.position.set(x, y, z);
-    group.add(rim);
     const band = new THREE.Mesh(stripeGeo, yellowMat);
     band.rotation.y = Math.PI / 2;
-    band.position.set(x, y, z);
-    group.add(band);
+    band.position.x = Math.sign(x) * 0.167;
+    wheel.add(tire, rim, band);
+    for (let spoke = 0; spoke < 5; spoke++) {
+      const spokeMesh = new THREE.Mesh(spokeGeo, rimMat);
+      spokeMesh.rotation.x = spoke * Math.PI / 5;
+      spokeMesh.position.x = Math.sign(x) * 0.187;
+      wheel.add(spokeMesh);
+    }
+    steeringKnuckle.add(wheel);
+    group.add(steeringKnuckle);
   }
 
   // Pushrod / wishbone suspension

@@ -80,6 +80,18 @@ try {
   await page.locator('#edit-coach [data-action="reset-track"]').click();
   await page.locator("#btn-edit-train").click();
   assert.equal(await getMode(), "train");
+  const labToggle = page.getByText("Learning lab", { exact: true });
+  const wallSensors = page.getByText("21 wall sensors", { exact: false });
+  if (!(await wallSensors.isVisible())) await labToggle.click();
+  await wallSensors.waitFor();
+  assert.equal(await page.locator(".lab-rays span").count(), 21);
+  assert.equal(await page.locator(".lab-neurons span").count(), 24);
+  await page.locator('.lab-rays [title^="Sensor 1 ·"]').waitFor();
+  await page.getByRole("button", { name: "Watch a coach" }).click();
+  await page.getByText(/Coach \d+ · Coach drives/).waitFor();
+  await page.getByRole("button", { name: "Watch a learner" }).click();
+  await page.getByText(/Learner \d+/).waitFor();
+  await labToggle.click();
   assert.equal(await page.evaluate(() => window.__grid.isRaceReady()), false);
   await page.getByRole("button", { name: "Fast learn" }).click();
   const qualification = page.locator("#result-panel");
@@ -106,6 +118,7 @@ try {
   } finally {
     await page.keyboard.up("ArrowUp");
   }
+  await page.waitForFunction(() => window.__grid.impactEffectsReady());
   const validatedLap = await page.evaluate(() => window.__grid.getTrainer().bestLapTime);
   assert.ok(validatedLap > 0, "The learned driver must have a recorded lap time");
   await page.reload({ waitUntil: "domcontentloaded" });

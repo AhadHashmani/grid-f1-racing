@@ -51,6 +51,10 @@ export class FastBrain {
     return out;
   }
 
+  copyActivationsTo(target: Float32Array) {
+    target.set(this.hiddenActs);
+  }
+
   /**
    * After a crash: store the lesson and nudge weights so the same sensor
    * pattern produces the corrective steer / brake instead.

@@ -1,9 +1,11 @@
+import { TrainingLab } from "./TrainingLab";
 import { CURATED_CIRCUITS } from "../track/curatedTracks";
 
 export type GameMode = "menu" | "edit" | "train" | "watch" | "race";
 
 export class Hud {
   root: HTMLElement;
+  readonly trainingLab: TrainingLab;
   private modeButtons: Record<string, HTMLButtonElement> = {};
   private genEl!: HTMLElement;
   private scoreEl!: HTMLElement;
@@ -37,7 +39,6 @@ export class Hud {
   private thrBar!: HTMLElement;
   private brkBar!: HTMLElement;
   private steerBar!: HTMLElement;
-  private impactFlash!: HTMLElement;
   private onMode: ((mode: GameMode) => void) | null = null;
   private onAction: ((action: string) => void) | null = null;
   private onTouch: ((control: "forward" | "left" | "right" | "brake", down: boolean) => void) | null =
@@ -49,6 +50,7 @@ export class Hud {
     this.root.id = "ui";
     parent.appendChild(this.root);
     this.renderShell();
+    this.trainingLab = new TrainingLab(this.root);
     this.root.addEventListener("click", (event) => {
       const button = (event.target as HTMLElement | null)?.closest("button");
       if (!button || button.disabled) return;
@@ -180,7 +182,6 @@ export class Hud {
         </div>
       </div>
 
-      <div class="impact-flash" id="impact-flash"></div>
 
       <!-- Full-width F1 wheel / first-person dash -->
       <div class="gauge-cluster hidden" id="gauge-cluster">
@@ -305,7 +306,6 @@ export class Hud {
     this.thrBar = this.root.querySelector("#thr-bar")!;
     this.brkBar = this.root.querySelector("#brk-bar")!;
     this.steerBar = this.root.querySelector("#steer-bar")!;
-    this.impactFlash = this.root.querySelector("#impact-flash")!;
 
     this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) => {
       this.modeButtons[btn.dataset.mode!] = btn;
@@ -354,6 +354,7 @@ export class Hud {
 
   setMode(mode: GameMode) {
     this.root.dataset.mode = mode;
+    this.trainingLab.show(mode === "train");
     Object.entries(this.modeButtons).forEach(([key, btn]) => {
       btn.classList.toggle("active", key === mode);
       if (key === mode) btn.setAttribute("aria-current", "true");
@@ -377,7 +378,7 @@ export class Hud {
     if (mode === "train") {
       this.helpTitle.textContent = "SWARM";
       this.helpEl.querySelector("li")!.textContent =
-        "The swarm learns with coaching. Watch unlocks when the network drives a clean lap on its own.";
+        "The swarm learns with coaching. Watch and Race unlock after the network drives a clean lap on its own.";
     }
   }
 
@@ -482,14 +483,6 @@ export class Hud {
     this.steerBar.style.insetInlineStart = `${50 - Math.max(0, steer)}%`;
     this.steerBar.style.width = `${Math.abs(steer)}%`;
 
-  }
-
-  /** Brief red flash when the car kisses a wall. */
-  flashImpact() {
-    this.impactFlash.classList.remove("show");
-    // restart animation
-    void this.impactFlash.offsetWidth;
-    this.impactFlash.classList.add("show");
   }
 
   showBanner(text: string, ms = 2600) {

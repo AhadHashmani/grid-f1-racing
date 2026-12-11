@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ChaseCamera } from "../src/camera/ChaseCamera.ts";
+import Jolt from "jolt-physics";
+import { JoltDebris } from "../src/fx/JoltDebris.ts";
+import { roadPose } from "../src/car/RoadPose.ts";
 import { Car } from "../src/car/Car.ts";
 import { Race, decideRace } from "../src/sim/Race.ts";
 import { Trainer } from "../src/ai/Trainer.ts";
@@ -93,6 +96,7 @@ test("Monza seed 42 qualifies a frozen policy and restores its exact replay", (t
   while (!race.result && race.player.state.wallContacts === 0) race.step();
   assert.ok(race.player.state.wallContacts > 0, "the manual driver touched the wall");
   assert.equal(race.player.state.alive, true, "wall contact scrubs speed and keeps the race playable");
+  assert.ok(race.player.state.lastContact?.strength > 0, "effects get an actual contact location and impact strength");
   while (!race.result) race.step();
   assert.equal(race.result, "rival", "an opponent can end the race by crossing the finish line");
   assert.equal(race.rival.lapTime, time, "race and qualification use the same lap ticks");
@@ -169,6 +173,41 @@ test("chase camera stays on the car centerline through turns, ramps and impacts"
       assert.ok(x * Math.sin(yaw) + z * Math.cos(yaw) < -8);
       assert.ok(camera.y > car.position.y + 2.5);
     }
+  }
+});
+
+test("axle contact follows the ramp in the car's heading", () => {
+  const ramp = (x) => x * 0.18;
+  const uphill = roadPose(3, 0, Math.PI / 2, ramp);
+  const downhill = roadPose(3, 0, -Math.PI / 2, ramp);
+  const crossing = roadPose(3, 0, 0, ramp);
+  assert.ok(Math.abs(uphill.y - 0.54) < 1e-9);
+  assert.ok(Math.abs(uphill.pitch - Math.atan(0.18)) < 1e-9);
+  assert.ok(Math.abs(uphill.pitch + downhill.pitch) < 1e-9);
+  assert.ok(Math.abs(crossing.pitch) < 1e-9);
+  const car = new Car();
+  car.yaw = Math.PI / 2;
+  car.pitch = uphill.pitch;
+  car.syncMeshFast();
+  const direction = car.mesh.getWorldDirection(car.position.clone());
+  assert.ok(direction.y > 0.15);
+  assert.ok(Math.abs(direction.z) < 1e-9);
+});
+
+test("Jolt collision debris moves and releases every temporary body", async () => {
+  const debris = new JoltDebris(await Jolt());
+  try {
+    for (let burst = 0; burst < 3; burst++) {
+      debris.burst({ x: burst * 18, y: 2, z: 0, nx: 1, nz: 0, strength: 0.9, pitch: 0.12, yaw: 0 });
+      const piece = debris.group.children[0];
+      const start = piece.position.clone();
+      for (let i = 0; i < 22; i++) debris.update(1 / 60);
+      assert.ok(piece.position.distanceTo(start) > 0.3);
+      for (let i = 0; i < 96; i++) debris.update(1 / 60);
+      assert.equal(debris.group.children.length, 0);
+    }
+  } finally {
+    debris.dispose();
   }
 });
 

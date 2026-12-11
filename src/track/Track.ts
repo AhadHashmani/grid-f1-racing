@@ -178,8 +178,14 @@ export class Track {
       const mesh = node as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
       if (mesh.material) {
-        if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-        else mesh.material.dispose();
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          if (material instanceof THREE.MeshStandardMaterial) {
+            material.map?.dispose();
+            material.bumpMap?.dispose();
+          }
+          material.dispose();
+        }
       }
     });
   }
@@ -282,8 +288,13 @@ export class Track {
     const theme = this.theme;
     const asphaltMap = this.makeAsphaltTexture(theme.road);
     asphaltMap.repeat.set(1, 1);
+    const tarmacGrain = asphaltMap.clone();
+    tarmacGrain.repeat.set(3, Math.max(12, this.totalLength / 9));
+    tarmacGrain.colorSpace = THREE.NoColorSpace;
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltMap,
+      bumpMap: tarmacGrain,
+      bumpScale: 0.018,
       color: 0xffffff,
       roughness: 0.92,
       metalness: 0.04,
