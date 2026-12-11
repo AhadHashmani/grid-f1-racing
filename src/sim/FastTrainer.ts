@@ -17,6 +17,8 @@ export type AgentState = {
   lastCpFrame: number;
   framesAlive: number;
   lastSteer: number;
+  lastThrottle: number;
+  lastBrake: number;
   crashed: boolean;
   /** Analytic teacher — drives well on any layout and imitates into its brain. */
   coach: boolean;
@@ -24,6 +26,14 @@ export type AgentState = {
 
 const RAYS = DRIVE.rayCount;
 export const FAST_INPUTS = senseInputSize();
+export const POLICY_STEP_SECONDS = 1 / 48;
+
+export type PolicyLap = {
+  readonly state: AgentState;
+  readonly done: boolean;
+  readonly lapTime: number | null;
+  step(): void;
+};
 
 export class FastTrainer {
   track: FastTrack;
@@ -35,12 +45,15 @@ export class FastTrainer {
   checkpoints: number[];
   frame = 0;
   champion: FastBrain | null = null;
+  championLapTime: number | null = null;
   /** Index of the current generation leader (highest score / progress). */
   leaderIndex = 0;
   private out = new Float32Array(3);
   private input = new Float32Array(FAST_INPUTS);
   private finishedLapThisGen = false;
-  private championPromotedThisLap = false;
+  private validationAttemptedThisGen = false;
+  private distillation: Generator<void, FastBrain> | null = null;
+  private validation: PolicyLap | null = null;
 
   constructor(track: FastTrack, population = 32, maxFrames = 2800) {
     this.track = track;
@@ -54,7 +67,7 @@ export class FastTrainer {
   resetPopulation(seeded = true) {
     this.agents = [];
     this.finishedLapThisGen = false;
-    this.championPromotedThisLap = false;
+    this.validationAttemptedThisGen = false;
     for (let i = 0; i < this.population; i++) {
       let brain: FastBrain;
       const coach = i < 4; // dedicated teachers for every layout
@@ -79,9 +92,8 @@ export class FastTrainer {
     this.leaderIndex = 0;
   }
 
-  private spawn(brain: FastBrain, lane: number, gridIndex = 0, coach = false): AgentState {
+  private spawn(brain: FastBrain, lane: number, gridIndex = 0, coach = false, along = gridIndex % 4): AgentState {
     // Small stagger so the swarm is readable without skipping early checkpoints
-    const along = gridIndex % 4;
     const s = this.track.getSpawn(lane, along);
     let checkpoint = 0;
     while (checkpoint < this.checkpoints.length && s.progress >= this.checkpoints[checkpoint]) {
@@ -102,6 +114,8 @@ export class FastTrainer {
       lastCpFrame: 0,
       framesAlive: 0,
       lastSteer: 0,
+      lastThrottle: 0,
+      lastBrake: 0,
       crashed: false,
       coach,
     };
@@ -174,6 +188,9 @@ export class FastTrainer {
     this.generation = 1;
     this.bestScore = 0;
     this.champion = null;
+    this.championLapTime = null;
+    this.distillation = null;
+    this.validation = null;
     this.resetPopulation(true);
   }
 
@@ -266,7 +283,41 @@ export class FastTrainer {
     if (!(a.coach && a.speed < 3)) {
       steer *= steerAuthority(a.speed);
     }
+    this.integrate(a, dt, throttle, steer, brake, this.frame, true);
+    if (a.laps >= 1) this.finishedLapThisGen = true;
+  }
+
+  /** Runs a frozen policy with the same collision, acceleration and steering model as training. */
+  startPolicyLap(brain: FastBrain, lane = 0): PolicyLap {
+    const state = this.spawn(brain.clone(), lane, 0, false, -3);
+    const maxTicks = Math.ceil(Math.max(75, this.track.totalLength / 8) / POLICY_STEP_SECONDS);
+    let frame = 0;
+    let lapTime: number | null = null;
+    let done = false;
+    return {
+      state,
+      get done() { return done; },
+      get lapTime() { return lapTime; },
+      step: () => {
+        if (done) return;
+        frame += 1;
+        this.sense(state);
+        const controls = state.brain.think(this.input, this.out);
+        const steer = controls[1] * steerAuthority(state.speed);
+        this.integrate(state, POLICY_STEP_SECONDS, controls[0], steer, controls[2], frame, false);
+        if (state.laps > 0) lapTime = frame * POLICY_STEP_SECONDS;
+        done = lapTime !== null || !state.alive || frame === maxTicks;
+      },
+    };
+  }
+
+  private integrate(
+    a: AgentState, dt: number, throttle: number, steer: number, brake: number,
+    frame: number, training: boolean,
+  ) {
     a.lastSteer = steer;
+    a.lastThrottle = throttle;
+    a.lastBrake = brake;
 
     const accel = DRIVE.accel;
     const maxSpeed = DRIVE.maxSpeed;
@@ -278,7 +329,8 @@ export class FastTrainer {
       a.speed = Math.max(0, a.speed - accel * DRIVE.drag * dt);
     }
 
-    if (front < DRIVE.frontSlow) {
+    const front = this.input[Math.floor(RAYS / 2)];
+    if (training && front < DRIVE.frontSlow) {
       a.speed = Math.min(a.speed, DRIVE.frontMin + front * DRIVE.frontScale);
     }
 
@@ -306,7 +358,9 @@ export class FastTrainer {
         a.alive = false;
         a.crashed = true;
         a.progress = hit.progress;
-        a.brain.learnFromCrash(this.input, a.lastSteer, hit.progress, hit.lateral);
+        if (training) {
+          a.brain.learnFromCrash(this.input, a.lastSteer, hit.progress, hit.lateral);
+        }
         this.score(a, hit.progress);
         return;
       }
@@ -315,25 +369,28 @@ export class FastTrainer {
     // Local-window project only — global nearest snaps to parallel ribbons on folds
     const useProg = proj.progress;
     const wrapped = this.track.crossedFinish(prev, useProg);
+    const finishCrossing = prev > 0.95 && useProg < 0.05;
     const forward = useProg >= prev - 0.004 || wrapped;
 
     if (forward) {
-      while (
-        a.checkpoint < this.checkpoints.length &&
-        ((prev < this.checkpoints[a.checkpoint] && useProg >= this.checkpoints[a.checkpoint]) ||
-          (wrapped && this.checkpoints[a.checkpoint] > 0.85))
-      ) {
+      while (a.checkpoint < this.checkpoints.length) {
+        const checkpoint = this.checkpoints[a.checkpoint];
+        const passed = prev < checkpoint && useProg >= checkpoint;
+        const passedOnWrap = training ? wrapped && checkpoint > 0.85 : finishCrossing && prev < checkpoint;
+        if (!passed && !passedOnWrap) break;
         a.checkpoint += 1;
-        a.lastCpFrame = this.frame;
+        a.lastCpFrame = frame;
       }
 
       const cleared = a.checkpoint >= Math.floor(this.checkpoints.length * 0.85);
-      if (wrapped && (cleared || a.checkpoint >= this.checkpoints.length || prev > 0.9)) {
+      const lapComplete = training
+        ? cleared || prev > 0.9
+        : a.checkpoint === this.checkpoints.length && finishCrossing;
+      if (wrapped && lapComplete) {
         a.laps += 1;
         a.checkpoint = 0;
-        a.lastCpFrame = this.frame;
+        a.lastCpFrame = frame;
         a.bestProgress += 1;
-        this.finishedLapThisGen = true;
       }
       a.bestProgress = Math.max(a.bestProgress, a.laps + useProg);
     }
@@ -344,7 +401,7 @@ export class FastTrainer {
     const spinPenalty = Math.abs(a.lastSteer) > 0.7 && a.speed < 6 ? 0.15 : 0;
     this.score(a, useProg, centerBonus, a.speed, spinPenalty);
 
-    if (this.frame - a.lastCpFrame > 480) {
+    if (frame - a.lastCpFrame > 480) {
       a.alive = false;
       a.crashed = true;
     }
@@ -394,12 +451,8 @@ export class FastTrainer {
     this.updateLeader();
 
     const lapComplete = this.finishedLapThisGen;
-    // Promote a usable champion the moment a lap finishes — don't wait for gen end
-    // (that wait left the Race unlock bar full while Race stayed locked).
-    if (lapComplete && !this.championPromotedThisLap) {
-      this.promoteChampionFromLap(false);
-      this.championPromotedThisLap = true;
-    }
+    if (lapComplete) this.beginValidation();
+    this.advanceValidation(8);
 
     const timedOut = this.frame >= this.maxFrames;
     const extinct = alive === 0;
@@ -419,66 +472,66 @@ export class FastTrainer {
     };
   }
 
-  /** Best progress toward unlocking Race: 0..1 (1 = a car finished a lap). */
+  /** Best training progress, with 100% reserved for a validated checkpoint. */
   trainingProgress(): number {
-    if (!this.agents.length) return 0;
+    if (this.champion) return 1;
     let best = 0;
     for (const a of this.agents) {
-      if (a.laps >= 1) return 1;
       best = Math.max(best, a.bestProgress, a.progress);
     }
-    // Cap under 1 until a real lap completes so the bar never lies
     return Math.min(0.98, Math.max(0, best));
   }
 
-  /**
-   * Snapshot the best lapping brain into `champion` so Race/Watch unlock immediately.
-   * Light distill on first promote; heavier pass still runs at generation end.
-   */
-  promoteChampionFromLap(heavy = false) {
-    const best =
-      this.agents.find((a) => !a.coach && a.laps >= 1) ??
-      this.agents.find((a) => a.laps >= 1) ??
-      null;
-    if (!best) return;
-    if (best.score > this.bestScore) this.bestScore = best.score;
-    this.champion =
-      best.coach && best.laps >= 1
-        ? FastBrain.centerlineSeed(FAST_INPUTS)
-        : best.brain.clone();
-    // Heavy race polish so the champion is a real threat vs the player
-    this.distillChampion(this.champion, heavy ? (best.coach ? 16 : 12) : best.coach ? 10 : 8);
+  get validationProgress(): number | null {
+    return this.validation?.state.bestProgress ?? (this.distillation ? 0 : null);
   }
 
-  /** Extra supervised hot-lap polish before a race (safe even if swarm is gone). */
-  polishChampionForRace(epochs = 14) {
-    if (!this.champion) return;
-    this.distillChampion(this.champion, epochs);
+  private beginValidation() {
+    if (this.distillation || this.validation || this.validationAttemptedThisGen) return;
+    const candidate = this.agents.find((a) => !a.coach && a.laps >= 1) ??
+      this.agents.find((a) => a.laps >= 1);
+    if (!candidate) return;
+    this.validationAttemptedThisGen = true;
+    const brain = candidate.coach ? FastBrain.centerlineSeed(FAST_INPUTS) : candidate.brain.clone();
+    this.distillation = this.distillPolicy(brain, candidate.coach ? 10 : 8);
+  }
+
+  private advanceValidation(steps: number) {
+    const distillation = this.distillation;
+    if (distillation) {
+      for (let i = 0; i < steps * 4; i++) {
+        const result = distillation.next();
+        if (result.done) {
+          this.validation = this.startPolicyLap(result.value);
+          this.distillation = null;
+          break;
+        }
+      }
+    }
+    const run = this.validation;
+    if (!run) return;
+    for (let i = 0; i < steps && !run.done; i++) run.step();
+    if (!run.done) return;
+    this.validation = null;
+    const time = run.lapTime;
+    if (time !== null && (this.championLapTime === null || time < this.championLapTime)) {
+      this.champion = run.state.brain;
+      this.championLapTime = time;
+    }
   }
 
   private finishGeneration() {
     this.agents.sort((a, b) => b.score - a.score);
-    // Prefer a learner that lapped; else a coach (its NN was imitating the teacher)
-    const best =
-      this.agents.find((a) => !a.coach && a.laps >= 1) ??
-      this.agents.find((a) => a.laps >= 1) ??
-      this.agents[0];
-    if (best.score > this.bestScore) this.bestScore = best.score;
-    // Coach NNs learn under a magnet — seed a clean prior then distill this layout hard
-    this.champion =
-      best.coach && best.laps >= 1
-        ? FastBrain.centerlineSeed(FAST_INPUTS)
-        : best.brain.clone();
-    if (best.laps >= 1) this.distillChampion(this.champion, best.coach ? 12 : 8);
+    this.bestScore = Math.max(this.bestScore, this.agents[0].score);
     this.breedNext();
     this.generation += 1;
     this.finishedLapThisGen = false;
-    this.championPromotedThisLap = false;
+    this.validationAttemptedThisGen = false;
     this.leaderIndex = 0;
   }
 
-  /** Supervised pass: dense poses along the ribbon → pure-pursuit labels. */
-  private distillChampion(brain: FastBrain, epochs = 7) {
+  /** Yield between samples so the browser can split imitation across frames. */
+  private *distillPolicy(brain: FastBrain, epochs: number): Generator<void, FastBrain> {
     const total = Math.max(this.track.totalLength, 1);
     const steps = 560;
     for (let epoch = 0; epoch < epochs; epoch++) {
@@ -536,8 +589,10 @@ export class FastTrainer {
         const throttle =
           front < 0.28 ? 0.18 : Math.abs(err) > 0.65 ? 0.5 : Math.abs(err) > 0.35 ? 0.72 : 0.92;
         brain.imitate(this.input, throttle, steer, brake, 0.12);
+        yield;
       }
     }
+    return brain;
   }
 
   runGeneration(): { best: number; laps: number; frames: number } {
@@ -560,21 +615,12 @@ export class FastTrainer {
       if (alive <= 2 && this.frame > 500) break;
     }
 
-    this.agents.sort((a, b) => b.score - a.score);
-    const best =
-      this.agents.find((a) => !a.coach && a.laps >= 1) ??
-      this.agents.find((a) => a.laps >= 1) ??
-      this.agents[0];
-    if (best.score > this.bestScore) this.bestScore = best.score;
-    this.champion =
-      best.coach && best.laps >= 1
-        ? FastBrain.centerlineSeed(FAST_INPUTS)
-        : best.brain.clone();
-    if (best.laps >= 1) this.distillChampion(this.champion, best.coach ? 12 : 8);
-    const laps = best.laps;
-    this.breedNext();
-    this.generation += 1;
-    return { best: best.score, laps, frames: this.frame };
+    this.beginValidation();
+    this.advanceValidation(Infinity);
+    const laps = Math.max(...this.agents.map((agent) => agent.laps));
+    const frames = this.frame;
+    this.finishGeneration();
+    return { best: this.bestScore, laps, frames };
   }
 
   private breedNext() {
@@ -583,13 +629,13 @@ export class FastTrainer {
 
     // Preserve elite brains + their crash memories untouched
     // Keep analytic coaches every generation
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < Math.min(4, this.population); i++) {
       next.push(this.spawn(FastBrain.centerlineSeed(FAST_INPUTS), (i % 5) - 2, i, true));
     }
-    for (let i = 0; i < Math.min(4, elites.length); i++) {
+    for (let i = 0; i < Math.min(4, elites.length) && next.length < this.population; i++) {
       next.push(this.spawn(elites[i].brain.clone(), (i % 5) - 2, next.length, false));
     }
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 5 && next.length < this.population; i++) {
       const b = FastBrain.centerlineSeed(FAST_INPUTS);
       if (this.champion) b.crashBook.merge(this.champion.crashBook);
       b.mutate(0.05 + i * 0.03);
@@ -618,7 +664,7 @@ export class FastTrainer {
     for (let g = 0; g < maxGens; g++) {
       const r = this.runGeneration();
       best = Math.max(best, r.best);
-      if (r.laps >= 1) {
+      if (this.champion) {
         return { generations: g + 1, best, ms: Date.now() - t0, success: true };
       }
     }
@@ -626,11 +672,9 @@ export class FastTrainer {
   }
 
   turbo(gens: number): { generation: number; bestScore: number; success: boolean } {
-    let success = false;
     for (let i = 0; i < gens; i++) {
-      const r = this.runGeneration();
-      if (r.laps >= 1) success = true;
+      this.runGeneration();
     }
-    return { generation: this.generation, bestScore: this.bestScore, success };
+    return { generation: this.generation, bestScore: this.bestScore, success: this.champion !== null };
   }
 }

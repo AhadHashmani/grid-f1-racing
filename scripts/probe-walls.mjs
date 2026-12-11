@@ -33,6 +33,6 @@ function runLayout(name, pts) {
 }
 
 const a = runLayout("default", DEFAULT_CONTROL_POINTS);
-const b = runLayout("random", generateRandomTrack());
+const b = runLayout("random", generateRandomTrack(2721));
 if (!a || !b) process.exit(1);
 console.log("walls hold");

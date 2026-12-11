@@ -1,45 +1,44 @@
 # GRID — F1 Neuro Racing
 
-Build a circuit, watch a full swarm of neural cars learn it, then race the champion.
+[Play GRID on GitHub Pages](https://ahadhashmani.github.io/grid-f1-racing/)
 
-## How to play
-
-1. **Build** — drag orange balls (or hit **Random Layout**) to shape the track  
-2. **Train** — watch every simulation car learn together from a wide overview  
-3. **Race** — unlocks after a bot finishes a lap; you (red) vs a faster polished champion (teal)
-
-Random / Next Circuit cycles GP layouts (Monza, Spa, Suzuka, Corkscrew Hills, Infinity Loop…). Circuits have elevation — uphill/downhill grades affect accel. Wall hits bounce with sparks (no auto-respawn). Race HUD: dials at the bottom, telemetry/actions up top.
+Shape a circuit, watch a swarm of neural cars train, then drive against an assisted opponent.
 
 ## Run locally
 
+Use Node.js 24 LTS and npm.
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open the URL Vite prints (default `http://127.0.0.1:3847`).
+Open [http://127.0.0.1:3847](http://127.0.0.1:3847) in a browser with WebGL 2 support.
 
-## Controls
+## Play
 
-| Action | Input |
-| --- | --- |
-| Drive | `W A S D` / arrows, or on-screen pad |
-| Jump to champion while training | `Space` (only after a lap) |
-| Build track | **1 · Build** → drag orange balls (teal = start/finish) |
+- **Build** lets you choose a circuit or drag its orange control points. The green marker shows the start and finish. Select **Train on this track** when you’re ready.
+- **Train** shows the learning swarm and the progress of the driver being evaluated. The driver qualifies after a wall-free lap under evaluation physics.
+- **Watch learned driver** replays the saved network under the same evaluation physics. The network controls throttle, steering, and braking for this mode.
+- **Assisted race** uses faster racing physics and an opponent with steering assistance. Use WASD, the arrow keys, or the on-screen driving controls.
 
-## Collision & performance
-
-Walls use continuous collision (substeps + swept samples + binary time-of-impact refine) so cars cannot phase through barriers at high speed. Training adapts sim steps to frame time, uses lightweight swarm meshes, and skips redundant wall re-projection when drawing.
+The learning runs in the browser. A neural network takes distance sensors and car state as input. Training combines imitation of scripted coaches with selection and mutation. The qualifying run freezes the network weights and removes coaching. The best validated weights and lap time are saved in this browser for each track layout. Times from qualifying and assisted races use different physics.
 
 ## Verify
 
 ```bash
-npm run test:walls    # swarm never past driveHalf
-npm run test:tunnel   # high-speed rams stay clamped
-npm run test:stress   # train+race on default/random layouts
-npm run test:e2e      # Playwright: random maps + UI smoke
+npm ci
+npx playwright install chromium
+npm test
+npm run test:stress
+npm run build
+npm run test:production
 ```
 
-## Stack
+On Linux CI, install Chromium and its system dependencies with `npx playwright install --with-deps chromium`. The default suite checks model qualification, collision handling, curated circuits, and browser interactions. The seeded stress probe replays the qualified network on several layouts and compares the replay time with the qualifying time. Production smoke tests open the built app at both `/` and `/grid-f1-racing/`, including the mobile editor and training layout.
 
-Vite · TypeScript · Three.js · Playwright
+## Deploy
+
+Run `npm ci` and `npm run build`, then upload the contents of `dist/` to a static web host. Serve `index.html` at the chosen directory URL with a trailing slash. The build uses relative assets, so the same files work at a domain root or in a project directory. Use `npm run preview` to check the production files locally.
+
+The **Verify and deploy GRID** workflow checks pull requests, uploads a `grid-static-site` artifact, and publishes passing builds from `main` to GitHub Pages. In the repository’s Pages settings, select **GitHub Actions** as the source. For optional Vercel deployment from `main`, configure a `VERCEL_TOKEN` repository secret and the `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` repository variables. On Vercel, select the Vite preset with `npm run build` as the build command and `dist` as the output directory.
