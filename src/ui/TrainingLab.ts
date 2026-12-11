@@ -19,6 +19,8 @@ export class TrainingLab {
   private readonly metrics: HTMLElement[];
   private readonly focus: HTMLElement;
   private readonly toggle: HTMLButtonElement;
+  private readonly driverStats: HTMLElement;
+  private readonly incident: HTMLElement;
 
   constructor(parent: HTMLElement) {
     this.node = document.createElement("aside");
@@ -26,18 +28,21 @@ export class TrainingLab {
     this.node.hidden = true;
     this.node.innerHTML = `
       <details${matchMedia("(min-width: 701px)").matches ? " open" : ""}>
-        <summary>Learning lab</summary>
+        <summary>Learning Lab</summary>
         <div class="lab-content">
           <div class="lab-state"></div>
           <dl class="lab-metrics">
+            <div><dt>Practice laps</dt><dd id="lab-practice">0</dd></div>
             <div><dt>Coach examples</dt><dd id="lab-examples">0</dd></div>
             <div><dt>Clean-lap tries</dt><dd id="lab-attempts">0</dd></div>
-            <div><dt>Coach error</dt><dd id="lab-error" title="Running average difference between the coach’s actions and the network outputs. Lower means a closer match.">—</dd></div>
+            <div><dt>Coach error</dt><dd id="lab-error" title="Average difference between network commands and the coach’s inputs.">—</dd></div>
           </dl>
           <div class="lab-focus">
             <span id="lab-focus-label">Learner</span>
             <button type="button" class="wheel-btn" data-action="lab-focus">Watch a coach</button>
           </div>
+          <p class="lab-driver-stats" id="lab-driver-stats"></p>
+          <p class="lab-incident" id="lab-incident"></p>
           <div class="lab-label">21 wall sensors <span>Near wall → Clear</span></div>
           <div class="lab-rays" aria-label="Wall sensor distances">${'<span></span>'.repeat(DRIVE.rayCount)}</div>
           <div class="lab-features">${featureNames.map((name) => `<span>${name} <b>—</b></span>`).join("")}</div>
@@ -58,6 +63,8 @@ export class TrainingLab {
     this.metrics = [...this.node.querySelectorAll<HTMLElement>(".lab-metrics dd")];
     this.focus = this.node.querySelector("#lab-focus-label")!;
     this.toggle = this.node.querySelector("button")!;
+    this.driverStats = this.node.querySelector("#lab-driver-stats")!;
+    this.incident = this.node.querySelector("#lab-incident")!;
   }
 
   show(visible: boolean) {
@@ -66,13 +73,27 @@ export class TrainingLab {
 
   update(trainer: FastTrainer, agent: AgentState, index: number, watchCoach: boolean) {
     const live = agent.telemetry;
-    this.status.textContent = trainer.champion ? "Saved model qualified on a clean lap" : phases[trainer.learningPhase];
-    const metrics = [trainer.imitationSamples.toLocaleString(), String(trainer.qualificationAttempts),
-      trainer.trainingError === null ? "—" : trainer.trainingError.toFixed(3)];
+    const session = trainer.observation;
+    const driver = session?.drivers[index];
+    this.status.textContent = trainer.observationDone ? "Qualified"
+      : session && session.elapsed < 3 ? "First look · learners drive from fresh weights"
+      : trainer.learningPhase === "swarm" && session ? "Practice · weights update as the cars drive"
+      : phases[trainer.learningPhase];
+    const metrics = [String(session?.cleanLaps ?? 0),
+      (trainer.imitationSamples + (session?.drivers.reduce((total, car) => total + car.updates, 0) ?? 0)).toLocaleString(),
+      String(trainer.qualificationAttempts), trainer.trainingError?.toFixed(3) ?? "—"];
     this.metrics.forEach((cell, i) => { if (cell.textContent !== metrics[i]) cell.textContent = metrics[i]; });
-    const coach = agent.coach ? "Coach drives" : live.coachBlend > 0 ?
-      `Coach blend ${Math.round(live.coachBlend * 100)}%` : "Network leads";
+    const coach = !agent.alive ? "Returning to the grid" : agent.coach ? "Coach drives"
+      : live.coachBlend > 0 ? `Coach blend ${Math.round(live.coachBlend * 100)}%` : "Network drives";
     this.focus.textContent = `${agent.coach ? "Coach" : "Learner"} ${index + 1} · ${coach}`;
+    const stats = driver ? `Try ${driver.attempts} · ${driver.crashes} wall hits · ${driver.updates} weight updates · ${driver.lessons} saved lessons` : "";
+    if (this.driverStats.textContent !== stats) this.driverStats.textContent = stats;
+    const crash = session?.crashes.at(-1);
+    if (crash && session!.elapsed - crash.time < 4) {
+      const kind = session!.drivers[crash.driver - 1].coach ? "Coach" : "Learner";
+      const text = `${kind} ${crash.driver} hit the wall at ${Math.round(crash.progress * 100)}% of the lap`;
+      if (this.incident.textContent !== text) this.incident.textContent = text;
+    } else if (this.incident.textContent) this.incident.textContent = "";
     this.toggle.textContent = watchCoach ? "Watch a learner" : "Watch a coach";
     if (!this.node.querySelector("details")?.open) return;
     this.rays.forEach((bar, i) => {

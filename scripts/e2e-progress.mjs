@@ -88,7 +88,7 @@ try {
   const autoRace = page.locator('[data-action="auto-race"]');
   await autoRace.click();
   assert.equal(await autoRace.getAttribute("aria-pressed"), "false");
-  const labToggle = page.getByText("Learning lab", { exact: true });
+  const labToggle = page.getByText("Learning Lab", { exact: true });
   const wallSensors = page.getByText("21 wall sensors", { exact: false });
   if (!(await wallSensors.isVisible())) await labToggle.click();
   await wallSensors.waitFor();
@@ -104,26 +104,42 @@ try {
   assert.equal(beforeFocus.style, "swarm");
   assert.equal(await page.evaluate(() => window.__grid.cameraSnapshot().style), "swarm");
   await labToggle.click();
-  await page.getByRole("button", { name: "Fast learn" }).click();
-  await page.waitForFunction(() => window.__grid.isRaceReady(), null, { timeout: 30000 });
-  assert.equal(await getMode(), "train", "the opt-out leaves a qualified session in the lab");
-  assert.equal(await page.evaluate(() => window.__grid.trainingProgress()), 1);
-  const training = await page.evaluate(() => {
-    const trainer = window.__grid.getTrainer();
-    return { generation: trainer.generation, examples: trainer.fast.imitationSamples, frame: trainer.fast.frame };
+  await page.waitForFunction(() => {
+    const session = window.__grid.trainingSnapshot();
+    return session?.elapsed >= 4 && session.renderedCrashes > 0;
   });
-  assert.equal(training.generation, 1);
-  assert.ok(training.examples >= 3000, "the policy was fit on thousands of labeled sensor samples");
-  assert.ok(training.frame < 1400, "qualification took less than one visible lap of swarm time");
+  assert.equal(await getMode(), "train", "the opening seconds stay on track");
+  assert.equal(await page.evaluate(() => window.__grid.isRaceReady()), false);
+  const early = await page.evaluate(() => window.__grid.trainingSnapshot());
+  assert.ok(early.crashes > 0 && early.renderedCrashes > 0, "wall hits show sparks in the live swarm");
   if (process.env.GRID_SCREENSHOTS) {
     await labToggle.click();
     await page.screenshot({ path: `${process.env.GRID_SCREENSHOTS}/learning-mobile.png` });
     await labToggle.click();
   }
-  await autoRace.click();
-  await page.getByRole("button", { name: /Race in.*Cancel/ }).waitFor();
+  await page.getByRole("button", { name: "Fast learn", exact: true }).click();
+  const report = page.getByRole("dialog", { name: "Training report" });
+  await report.waitFor({ timeout: 65000 });
+  const training = await page.evaluate(() => window.__grid.trainingSnapshot());
+  assert.ok(training.elapsed >= training.lapWindow, "fast learn keeps the full visible session");
+  assert.ok(training.cleanLaps >= 1, "practice actually completes a lap");
+  assert.ok(training.drivers.some(({ attempts, crashes, updates, lessons }) => attempts > 1 && crashes > 0 && updates > 0 && lessons > 0));
+  assert.equal(training.crashes, training.drivers.reduce((sum, row) => sum + row.crashes, 0));
+  assert.equal(await report.locator("tbody tr").count(), training.drivers.length);
+  assert.equal(await report.locator("tbody tr").first().locator("td").first().innerText().then(value => value.endsWith(" s")), true);
+  const allRows = await report.locator("tbody tr td:nth-child(2)").allTextContents();
+  const laps = allRows.filter(value => value.endsWith(" s")).map(Number.parseFloat);
+  assert.deepEqual(laps, [...laps].sort((a, b) => a - b), "clean laps are sorted by time");
+  assert.equal(await getMode(), "train", "opting out keeps the finished report open");
+  assert.equal(await report.getByText("Auto race paused").isVisible(), true);
+  if (process.env.GRID_SCREENSHOTS) {
+    await page.screenshot({ path: `${process.env.GRID_SCREENSHOTS}/training-report-mobile.png` });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.screenshot({ path: `${process.env.GRID_SCREENSHOTS}/training-report-desktop.png` });
+  }
+  await report.getByRole("button", { name: "Race champion" }).click();
   await page.locator(".mode-race").waitFor();
-  console.log("OK  Live sensors, coach focus, bounded qualification, and automatic race handoff");
+  console.log("OK  Live crashes, coach corrections, full practice window, and ranked training report");
   const cameraButton = page.getByRole("button", { name: "Camera · Chase" });
   await cameraButton.click();
   await page.getByRole("button", { name: "Camera · Hood" }).waitFor();

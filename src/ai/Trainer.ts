@@ -39,19 +39,25 @@ export class Trainer {
     this.fast = null;
   }
 
-  startForCurrentTrack(points: ControlPoint[], width: number, hash: string, forceFresh = false, elevation: ElevationProfile | null = null) {
+  startForCurrentTrack(points: ControlPoint[], width: number, hash: string, forceFresh = false, elevation: ElevationProfile | null = null, observe = false) {
     this.setTrackHash(hash);
-    if (forceFresh) {
+    if (forceFresh && !observe) {
       try {
         localStorage.removeItem(this.saveKey);
       } catch {
         // Private or restricted sessions can still train and race in memory.
       }
     }
-    const saved = forceFresh ? null : this.peekSave();
+    const saved = forceFresh && !observe ? null : this.peekSave();
     const fast = new FastTrainer(new FastTrack(points, width, elevation));
     this.fast = fast;
     if (saved && (this.bestLapTime === null || saved.lapTime <= this.bestLapTime)) this.restore(saved);
+    if (observe) {
+      fast.startObservation();
+      this.generation = 1;
+      this.bestScore = 0;
+      return;
+    }
     if (!forceFresh && this.champion) {
       fast.champion = this.champion;
       fast.championLapTime = this.bestLapTime;
@@ -95,9 +101,11 @@ export class Trainer {
     let generationDone = false;
     const previousTime = this.bestLapTime;
     if (fast) {
-      for (let i = 0; i < steps && !generationDone; i++) generationDone = fast.liveStep().generationDone;
+      const alreadyObserved = fast.observationDone;
+      for (let i = 0; i < steps && !generationDone && !fast.observationDone; i++) generationDone = fast.liveStep().generationDone;
       this.syncStats();
-      if (this.bestLapTime !== previousTime) this.persist();
+      if (fast.observationDone && !alreadyObserved) this.persist(true);
+      else if (!fast.observation && this.bestLapTime !== previousTime) this.persist();
     }
     return {
       generation: this.generation,
@@ -107,6 +115,7 @@ export class Trainer {
   }
 
   trainingProgress(): number {
+    if (this.fast?.observation) return this.fast.observationDone ? 1 : Math.min(0.99, this.fast.observation.progress);
     if (this.champion || this.hasSavedChampion()) return 1;
     return this.fast?.trainingProgress() ?? 0;
   }
@@ -119,14 +128,15 @@ export class Trainer {
     if (!this.fast) return;
     this.generation = this.fast.generation;
     this.bestScore = this.fast.bestScore;
+    if (this.fast.observation && !this.fast.observationDone) return;
     this.bestLapTime = this.fast.championLapTime;
     this.champion = this.fast.champion;
   }
 
-  private persist() {
+  private persist(replace = false) {
     if (!this.trackHash || !this.champion || this.bestLapTime === null) return;
     const saved = this.peekSave();
-    if (saved && saved.lapTime <= this.bestLapTime) return;
+    if (!replace && saved && saved.lapTime <= this.bestLapTime) return;
     const payload: ChampionSave = {
       brain: this.champion.toJSON(),
       generation: this.generation,

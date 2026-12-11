@@ -43,7 +43,7 @@ body,
   gap: 1rem;
   padding: 1.25rem;
   text-align: center;
-  background: radial-gradient(ellipse at 78% 46%, #421315, #120e12 36%, #08090c 68%);
+  background: #0b0d11;
 }
 
 .opening-shot .boot {
@@ -56,10 +56,10 @@ body,
 
 .boot-wordmark {
   font: italic 700 clamp(3rem, 17vw, 10rem) / 0.86 var(--font-display);
-  letter-spacing: -0.065em;
+  letter-spacing: -0.025em;
   white-space: nowrap;
   color: #fbfcff;
-  text-shadow: 0 3px 32px #08090c88;
+
 }
 
 .boot-error .boot-wordmark { margin-bottom: 0.5rem; }
@@ -272,7 +272,7 @@ canvas {
   padding: 0.55rem 0.85rem;
   border-radius: 4px;
   cursor: pointer;
-  backdrop-filter: blur(8px);
+
   transition: border-color 0.15s, background 0.15s;
 }
 
@@ -299,7 +299,7 @@ canvas {
   background: var(--panel);
   border: 1px solid var(--panel-border);
   border-radius: 8px;
-  backdrop-filter: blur(10px);
+
   padding: 0.55rem 0.65rem;
   z-index: 20;
 }
@@ -337,7 +337,7 @@ canvas {
   background: var(--panel);
   border: 1px solid var(--panel-border);
   border-radius: 4px;
-  backdrop-filter: blur(10px);
+
   padding: 0.55rem 0.75rem 0.65rem;
 }
 
@@ -350,10 +350,8 @@ canvas {
   display: flex;
   justify-content: space-between;
   gap: 0.6rem;
-  font-family: var(--font-display);
-  font-size: 0.7rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 0.82rem;
+  font-weight: 600;
   color: var(--muted);
   margin-bottom: 0.4rem;
 }
@@ -367,7 +365,7 @@ canvas {
 .learn-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, var(--accent), #e10600);
+  background: #d26c56;
   transition: width 0.12s linear;
 }
 
@@ -568,10 +566,7 @@ canvas {
   z-index: 250;
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(ellipse at 30% 20%, rgba(225, 6, 0, 0.18), transparent 45%),
-    radial-gradient(ellipse at 70% 80%, rgba(0, 210, 190, 0.12), transparent 40%),
-    rgba(4, 5, 8, 0.78);
+  background: rgba(4, 5, 8, 0.76);
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
@@ -598,7 +593,7 @@ canvas {
   border: 1px solid rgba(255, 255, 255, 0.1);
   padding: 2rem 1.6rem;
   text-align: center;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+
 }
 
 .overlay-card h1 {
@@ -612,15 +607,14 @@ canvas {
 #home-panel {
   text-align: left;
   padding: clamp(1.25rem, 5vw, 2.8rem);
-  border-top: 3px solid var(--red);
-  background: linear-gradient(135deg, #0a0c10 30%, #101218f7);
+  background: #11151d;
 }
 
 #home-panel h1 {
   font-style: italic;
   font-size: clamp(3.5rem, 12vw, 7rem);
-  letter-spacing: -0.065em;
-  line-height: 0.88;
+  letter-spacing: -0.025em;
+  line-height: 0.9;
   white-space: nowrap;
 }
 
@@ -633,10 +627,6 @@ canvas {
 
 #circuits-panel h1, #result-panel h1 {
   letter-spacing: 0.01em;
-}
-
-#result-panel {
-  border-top: 3px solid var(--red);
 }
 
 .overlay-lead {
@@ -1077,14 +1067,14 @@ canvas {
   z-index: 10;
   right: max(0.75rem, env(safe-area-inset-right));
   bottom: max(0.75rem, env(safe-area-inset-bottom));
-  width: min(20.5rem, calc(100vw - 1.5rem));
-  max-height: min(65dvh, 28rem);
+  width: min(23rem, calc(100vw - 1.5rem));
+  max-height: min(70dvh, 34rem);
   overflow: auto;
   border: 1px solid var(--panel-border);
   border-radius: 6px;
-  background: #0c0f15ef;
+  background: #131820;
   pointer-events: auto;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
 }
 
 .training-lab summary { padding: 0.7rem 0.85rem; cursor: pointer; font-weight: 700; }
@@ -1092,7 +1082,7 @@ canvas {
 .lab-state { color: #91e9de; margin-bottom: 0.4rem; }
 .lab-focus, .lab-label { display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; }
 .lab-label { margin: 0.55rem 0 0.25rem; font-weight: 700; }
-.lab-label span, .lab-features { color: var(--muted); font-size: 0.67rem; font-weight: 400; }
+.lab-label span, .lab-features { color: var(--muted); font-size: 0.75rem; font-weight: 400; }
 .lab-rays, .lab-neurons { display: grid; align-items: end; gap: 3px; }
 .lab-rays { height: 1.65rem; grid-template-columns: repeat(21, 1fr); }
 .lab-rays span { height: var(--clearance, 9%); background: var(--ray-color, #6ce5d5); border-radius: 2px; }
@@ -1121,30 +1111,77 @@ canvas {
   color: #e9edf2;
   background: #0c111be8;
   border: 1px solid var(--panel-border);
-  border-left-color: #55d6c4;
   border-radius: 6px;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
 .race-telemetry.hidden { display: none; }
 .race-telemetry div { display: grid; gap: 0.12rem; }
-.race-telemetry span { color: #9eaabc; font-size: 0.61rem; }
+.race-telemetry span { color: #bcc7d4; font-size: 0.75rem; }
 .race-telemetry strong { font: 600 1.02rem var(--font-display); letter-spacing: 0.025em; }
 .wheel-center .gear-value { font-size: 0.63rem; letter-spacing: 0.08em; }
 .mode-train [data-action="auto-race"][aria-pressed="true"] { border-color: #408b82; }
 
 @media (max-width: 700px) {
   .race-telemetry { top: auto; bottom: 11rem; right: 0.75rem; padding: 0.45rem 0.55rem; gap: 0.3rem 0.55rem; }
-  .race-telemetry span { font-size: 0.55rem; }
+  .race-telemetry span { font-size: 0.68rem; }
   .race-telemetry strong { font-size: 0.88rem; }
 }
 
 .lab-metrics {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.4rem;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.45rem;
   margin: 0.3rem 0 0.55rem;
 }
-.lab-metrics div { padding: 0.32rem 0.4rem; border: 1px solid #28323f; border-radius: 3px; }
-.lab-metrics dt { color: #aab8c7; font-size: 0.61rem; }
+.lab-metrics div { padding: 0.3rem 0; }
+.lab-metrics { border-block: 1px solid #354150; }
+.lab-metrics dt { color: #c5ceda; font-size: 0.75rem; }
 .lab-metrics dd { margin: 0.15rem 0 0; color: #e7f5f6; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+
+.lab-driver-stats, .lab-incident { min-height: 1.15em; font-size: 0.76rem; margin: 0.4rem 0; color: #c5ceda; }
+.lab-incident { color: #ffd0a8; }
+.lab-incident:empty { display: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.overlay-card.report-panel {
+  width: min(46rem, calc(100vw - 1.5rem));
+  padding: clamp(0.85rem, 4vw, 1.8rem);
+  background: #151b23;
+  text-align: left;
+}
+.overlay:has(.report-panel:not([hidden])) { transition: none; }
+.overlay-card.report-panel h1 { margin: 0 0 0.35rem; letter-spacing: normal; }
+.training-report > p { max-width: 55ch; margin: 0.45rem 0 0.8rem; font-size: 0.9rem; line-height: 1.45; }
+.report-totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin-block: 0.9rem; }
+.report-totals dt { color: #c5ceda; font-size: 0.76rem; }
+.report-totals dd { margin: 0.15rem 0 0; font: 600 clamp(1.12rem, 3.5vw, 1.65rem) var(--font-display); }
+.report-grid {
+  max-height: min(40dvh, 20rem);
+  overflow: auto;
+  border-block: 1px solid #475362;
+}
+.report-grid table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.report-grid th, .report-grid td { padding: 0.5rem 0.35rem; text-align: right; }
+.report-grid th:first-child { text-align: left; }
+.report-grid thead th { position: sticky; top: 0; background: #151b23; color: #c5ceda; }
+.report-grid tbody tr:first-child { background: #222d39; }
+.report-grid tbody tr + tr { border-top: 1px solid #303946; }
+.training-report .report-note { color: #c5ceda; font-size: 0.78rem; }
+.training-report .report-countdown { color: #ffd0a8; font-variant-numeric: tabular-nums; }
+.report-panel .overlay-actions { justify-content: flex-start; }
+.report-panel button[hidden] { display: none; }
+@media (max-width: 700px) {
+  .training-lab { max-height: min(46dvh, 25rem); }
+  .report-grid table { font-size: 0.75rem; }
+  .report-grid th, .report-grid td { padding-inline: 0.22rem; }
+}

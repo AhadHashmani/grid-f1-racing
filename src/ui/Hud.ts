@@ -1,3 +1,5 @@
+import type { FastTrainer } from "../sim/FastTrainer";
+import { trainingReport } from "./TrainingReport";
 import { TrainingLab } from "./TrainingLab";
 import { CURATED_CIRCUITS } from "../track/curatedTracks";
 
@@ -92,8 +94,6 @@ export class Hud {
       button.title = ready ? "" : "Unlocks after a clean learned lap";
     }
     this.root.querySelector<HTMLElement>("#home-race-hint")!.hidden = ready;
-    const trainRace = this.root.querySelector<HTMLButtonElement>("#train-race");
-    if (trainRace) trainRace.disabled = !ready;
   }
 
   setCircuit(name: string) {
@@ -106,6 +106,10 @@ export class Hud {
   }
 
   setAutoRace(on: boolean, remaining: number | null) {
+    const countdown = this.root.querySelector("#report-countdown");
+    if (countdown) countdown.textContent = remaining === null ? "Auto race paused" : `Race starts in ${Math.ceil(remaining)} s`;
+    const hold = this.root.querySelector<HTMLButtonElement>('[data-action="hold-report"]');
+    if (hold) hold.hidden = remaining === null;
     const button = this.root.querySelector<HTMLButtonElement>('[data-action="auto-race"]');
     if (!button) return;
     button.setAttribute("aria-pressed", String(on));
@@ -117,7 +121,7 @@ export class Hud {
     const btn = this.root.querySelector("#btn-fast-learn") as HTMLButtonElement | null;
     if (!btn) return;
     btn.classList.toggle("primary", on);
-    btn.textContent = "Fast learn";
+    btn.textContent = on ? "Fast learn · up to 4×" : "Fast learn";
     btn.setAttribute("aria-pressed", String(on));
     btn.title = on
       ? "Return to normal training speed"
@@ -131,7 +135,7 @@ export class Hud {
           <div class="brand-line"><span class="brand-mark">GRID</span><span class="circuit-name" id="active-circuit">Monza</span></div>
           <div class="cockpit-telemetry top-telemetry" id="stats">
             <div class="tel-cell train-stat">
-              <div class="tel-label">Generation</div>
+              <div class="tel-label">Live laps</div>
               <div class="tel-value" id="stat-gen">1</div>
             </div>
             <div class="tel-cell train-stat">
@@ -274,7 +278,7 @@ export class Hud {
       <div class="overlay visible" id="overlay">
         <div class="overlay-card" id="home-panel">
           <h1>GRID</h1>
-          <p class="overlay-lead">Train a driver. Race your champion.</p>
+          <p class="overlay-lead">Train neural drivers, then race the quickest model.</p>
           <div class="overlay-actions overlay-actions-stack">
             <button type="button" class="action-btn primary action-btn-xl" data-action="start-train">Watch the cars learn</button>
             <button type="button" class="action-btn" data-action="show-circuits">Choose a circuit</button>
@@ -412,7 +416,6 @@ export class Hud {
         <button type="button" class="wheel-btn" data-action="next-circuit">Next track</button>
         <button type="button" class="wheel-btn" data-action="fast-learn" id="btn-fast-learn" aria-pressed="false">Fast learn</button>
         <button type="button" class="wheel-btn" data-action="auto-race" aria-pressed="true">Auto race</button>
-        <button type="button" class="wheel-btn" id="train-race" data-action="start-race" ${this.trainedReady ? "" : "disabled"}>Race champion</button>
         <button type="button" class="wheel-btn" data-action="retrain-fresh">Restart training</button>
         <button type="button" class="wheel-btn" data-action="back-menu">Menu</button>
       `;
@@ -455,8 +458,9 @@ export class Hud {
     steer?: number;
     grade?: number;
     learningPhase?: "swarm" | "imitation" | "validation";
+    observed?: { elapsed: number; complete: boolean; crashes: number; cleanLaps: number };
   }) {
-    this.genEl.textContent = String(opts.generation);
+    this.genEl.textContent = String(opts.observed?.cleanLaps ?? opts.generation);
     this.scoreEl.textContent = String(opts.bestScore);
     this.aliveEl.textContent = String(opts.alive);
     this.lapEl.textContent = opts.mode === "race" ? `${opts.lap} / 1` : String(opts.lap);
@@ -480,15 +484,16 @@ export class Hud {
     });
     if (opts.mode === "train" && opts.progress != null) {
       const validating = opts.learningPhase === "validation";
-      const progress = this.trainedReady ? 1 : opts.validationProgress ?? opts.progress;
+      const progress = this.trainedReady ? 1 : opts.observed ? opts.progress : opts.validationProgress ?? opts.progress;
       const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
       this.progressFill.style.width = `${pct}%`;
       this.root.querySelector("#learn-progress")!.setAttribute("aria-valuenow", String(pct));
-      this.learnLabel.textContent = this.trainedReady
-        ? "Learned driver qualified"
+      this.learnLabel.textContent = this.trainedReady ? "Driver qualified"
+        : opts.observed ? `${opts.observed.elapsed < 3 ? "First look" : opts.observed.complete ? "Qualifying the driver" : "Live practice"} · ${Math.floor(opts.observed.elapsed)} s`
         : `${validating ? "Unassisted lap check" : opts.learningPhase === "imitation" ? "Coach examples" : "Swarm lap progress"} · ${pct}%`;
     }
-    if (opts.lessons != null) {
+    if (opts.observed) this.lessonsEl.textContent = `${opts.observed.crashes} wall hits`;
+    else if (opts.lessons != null) {
       this.lessonsEl.textContent = `${opts.lessons} crash lesson${opts.lessons === 1 ? "" : "s"}`;
     }
   }
@@ -546,7 +551,17 @@ export class Hud {
     this.startLights.setAttribute("aria-hidden", "true");
   }
 
-  showResult(title: string, detail: string, actions: { label: string; action: string; primary?: boolean }[]) {
+  showTrainingReport(trainer: FastTrainer) {
+    this.showResult("Training report", "", [
+      { label: "Race champion", action: "start-race", primary: true },
+      { label: "Hold report", action: "hold-report" },
+      { label: "Watch champion", action: "watch-champ" },
+      { label: "Menu", action: "back-menu" },
+    ], trainingReport(trainer));
+  }
+
+  showResult(title: string, detail: string, actions: { label: string; action: string; primary?: boolean }[],
+    body?: HTMLElement) {
     const heading = document.createElement("h1");
     heading.textContent = title;
     const explanation = document.createElement("p");
@@ -561,7 +576,20 @@ export class Hud {
       button.textContent = label;
       buttons.append(button);
     }
-    this.resultPanel.replaceChildren(heading, explanation, buttons);
+    if (body) {
+      heading.id = "training-report-title";
+      this.resultPanel.setAttribute("role", "dialog");
+      this.resultPanel.setAttribute("aria-modal", "true");
+      this.resultPanel.setAttribute("aria-labelledby", heading.id);
+    } else {
+      this.resultPanel.removeAttribute("role");
+      this.resultPanel.removeAttribute("aria-modal");
+      this.resultPanel.removeAttribute("aria-labelledby");
+    }
+    this.resultPanel.classList.toggle("report-panel", !!body);
+    this.resultPanel.replaceChildren(heading, body ?? explanation, buttons);
+    body?.querySelector(".report-grid")?.addEventListener("focusin", () => this.onAction?.("hold-report"));
+    body?.querySelector(".report-grid")?.addEventListener("scroll", () => this.onAction?.("hold-report"), { passive: true });
     this.homePanel.hidden = true;
     this.circuitsPanel.hidden = true;
     this.resultPanel.hidden = false;

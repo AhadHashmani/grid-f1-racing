@@ -101,7 +101,13 @@ try {
     assert.ok(meter.height < 120, `the progress panel is ${meter.height}px tall`);
     assert.ok(meter.y >= actionsBar.y + actionsBar.height, "the progress panel clears the action buttons");
     assert.equal(await page.getByRole("complementary", { name: "Driver telemetry" }).isVisible(), false);
-    await page.locator(".mode-race").waitFor({ timeout: 40000 });
+    await page.getByRole("button", { name: "Fast learn", exact: true }).click();
+    const report = page.getByRole("dialog", { name: "Training report" });
+    await report.waitFor({ timeout: 65000 });
+    await report.getByText(/Race starts in/).waitFor();
+    const table = await report.getByRole("table").boundingBox();
+    assert.ok(table && table.x >= 0 && table.x + table.width <= 320, "the full standings fit on mobile");
+    await page.locator(".mode-race").waitFor({ timeout: 30000 });
     await page.waitForFunction(() => window.__grid.impactEffectsReady(), null, { timeout: 25000 });
     const telemetry = page.getByRole("complementary", { name: "Driver telemetry" });
     await telemetry.getByText("Top speed").waitFor();

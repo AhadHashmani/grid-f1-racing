@@ -1,5 +1,6 @@
 import { FastBrain } from "./FastBrain";
 import { FastTrack } from "./FastTrack";
+import { TrainingSession } from "./TrainingSession";
 import { BRAIN_HIDDEN, DRIVE, senseInputSize, steerAuthority } from "./driveParams";
 
 export type LapState = {
@@ -42,6 +43,7 @@ export type DriverTelemetry = {
   hidden: Float32Array;
   raw: Float32Array;
   coachBlend: number;
+  imitated: boolean;
 };
 
 const RAYS = DRIVE.rayCount;
@@ -87,6 +89,10 @@ export class FastTrainer {
   qualificationAttempts = 0;
   private qualifyingEarly = false;
   trainingError: number | null = null;
+  observation: TrainingSession | null = null;
+  championDriver: number | null = null;
+  private observedCandidate: number | null = null;
+  private testedLearner = false;
 
   constructor(track: FastTrack, population = 32, maxFrames = 2800) {
     this.track = track;
@@ -147,6 +153,20 @@ export class FastTrainer {
     this.leaderIndex = 0;
   }
 
+  /** Start fresh track exposure while preserving each car’s weights through its own retries. */
+  startObservation() {
+    this.startFresh();
+    this.agents = this.agents.map((agent, i) => {
+      if (!agent.coach && i % 3 === 0) agent.brain.randomize(0.3);
+      return this.spawn(agent.brain, (i % 5) - 2, i, agent.coach, -3);
+    });
+    this.observation = new TrainingSession(this.agents, this.track.totalLength);
+  }
+
+  get observationDone() {
+    return !!this.observation?.showcaseDone && !!this.champion && !this.validation;
+  }
+
   private spawn(brain: FastBrain, lane: number, gridIndex = 0, coach = false, along = gridIndex % 4): AgentState {
     const lap = this.createLapState(lane, along, 5 + (gridIndex % 3));
     return {
@@ -156,7 +176,7 @@ export class FastTrainer {
         input: new Float32Array(FAST_INPUTS),
         hidden: new Float32Array(brain.hidden),
         raw: new Float32Array(3),
-        coachBlend: 0,
+        coachBlend: 0, imitated: false,
       },
     };
   }
@@ -233,6 +253,10 @@ export class FastTrainer {
     this.qualificationAttempts = 0;
     this.qualifyingEarly = false;
     this.trainingError = null;
+    this.observation = null;
+    this.championDriver = null;
+    this.observedCandidate = null;
+    this.testedLearner = false;
     this.resetPopulation(true);
   }
 
@@ -294,6 +318,7 @@ export class FastTrainer {
     telemetry.raw.set(this.out);
     a.brain.copyActivationsTo(telemetry.hidden);
     telemetry.coachBlend = Number(a.coach);
+    telemetry.imitated = false;
 
     let throttle: number;
     let steer: number;
@@ -306,6 +331,7 @@ export class FastTrainer {
         Math.abs(telemetry.raw[1] - this.out[1]) + Math.abs(telemetry.raw[2] - this.out[2])) / 3;
       this.trainingError = this.trainingError === null ? error : this.trainingError * 0.99 + error * 0.01;
       a.brain.imitate(this.input, this.out[0], this.out[1], this.out[2], 0.11);
+      telemetry.imitated = true;
       throttle = this.out[0];
       steer = this.out[1];
       brake = this.out[2];
@@ -322,14 +348,18 @@ export class FastTrainer {
       // Soft centerline assist when learners drift — stops mini-circle death spirals
       const latN = Math.abs(this.input[RAYS + 1]);
       const frontSense = this.input[Math.floor(RAYS / 2)];
-      if (latN > 0.22 || frontSense < 0.42) {
+      const learningFromCoach = !this.observation || this.observation.elapsed >= 3;
+      if (learningFromCoach && (latN > 0.22 || frontSense < 0.42 || this.observation && a.framesAlive % 4 === 0)) {
         this.coachDrive(a, this.out, true);
-        const blend = Math.min(0.72, 0.28 + latN * 0.55 + (frontSense < 0.4 ? 0.15 : 0));
+        const blend = latN > 0.22 || frontSense < 0.42
+          ? Math.min(0.72, 0.28 + latN * 0.55 + (frontSense < 0.4 ? 0.15 : 0))
+          : 0;
         telemetry.coachBlend = blend;
         throttle = throttle * (1 - blend) + this.out[0] * blend;
         steer = steer * (1 - blend) + this.out[1] * blend;
         brake = brake * (1 - blend) + this.out[2] * blend;
         a.brain.imitate(this.input, this.out[0], this.out[1], this.out[2], 0.065);
+        telemetry.imitated = true;
       }
       // Learners also unstick instead of spinning in place
       if (a.speed < 2.5) {
@@ -411,6 +441,7 @@ export class FastTrainer {
     frame: number, trainingBrain: FastBrain | null, recoverOnContact = false,
   ) {
     const training = trainingBrain !== null;
+    const fullLap = !training || this.observation !== null;
     a.lastSteer = steer;
     a.lastThrottle = throttle;
     a.lastBrake = brake;
@@ -457,6 +488,7 @@ export class FastTrainer {
           this.slideAlongWall(a, hit, sdt);
           break;
         }
+        if (this.observation && training) a.lastContact = this.impactAt(a, hit).contact;
         a.speed = 0;
         a.alive = false;
         a.crashed = true;
@@ -479,16 +511,14 @@ export class FastTrainer {
       while (a.checkpoint < this.checkpoints.length) {
         const checkpoint = this.checkpoints[a.checkpoint];
         const passed = prev < checkpoint && useProg >= checkpoint;
-        const passedOnWrap = training ? wrapped && checkpoint > 0.85 : finishCrossing && prev < checkpoint;
+        const passedOnWrap = fullLap ? finishCrossing && prev < checkpoint : wrapped && checkpoint > 0.85;
         if (!passed && !passedOnWrap) break;
         a.checkpoint += 1;
         a.lastCpFrame = frame;
       }
 
       const cleared = a.checkpoint >= Math.floor(this.checkpoints.length * 0.85);
-      const lapComplete = training
-        ? cleared || prev > 0.9
-        : a.checkpoint === this.checkpoints.length && finishCrossing;
+      const lapComplete = fullLap ? a.checkpoint === this.checkpoints.length && finishCrossing : cleared || prev > 0.9;
       if (wrapped && lapComplete) {
         a.laps += 1;
         a.checkpoint = 0;
@@ -510,7 +540,7 @@ export class FastTrainer {
     }
   }
 
-  private slideAlongWall(a: LapState, hit: ReturnType<FastTrack["resolveMove"]>, dt: number) {
+  private impactAt(a: LapState, hit: ReturnType<FastTrack["resolveMove"]>) {
     const { nx: inwardX, nz: inwardZ } = this.track.sampleAtProgress(hit.progress);
     const side = Math.sign(hit.lateral) || 1;
     const nx = inwardX * side;
@@ -518,6 +548,16 @@ export class FastTrainer {
     const vx = Math.sin(a.yaw) * a.speed;
     const vz = Math.cos(a.yaw) * a.speed;
     const impact = Math.max(0, vx * nx + vz * nz);
+    return {
+      vx, vz, impact,
+      contact: { x: hit.x + nx * DRIVE.carHalf, z: hit.z + nz * DRIVE.carHalf,
+        nx, nz, strength: Math.min(1, 0.12 + impact / 13) },
+    };
+  }
+
+  private slideAlongWall(a: LapState, hit: ReturnType<FastTrack["resolveMove"]>, dt: number) {
+    const { vx, vz, impact, contact } = this.impactAt(a, hit);
+    const { nx, nz } = contact;
     const tangentX = vx - nx * impact;
     const tangentZ = vz - nz * impact;
     const slide = this.track.resolveMove(a.x, a.z,
@@ -531,12 +571,7 @@ export class FastTrainer {
     const correction = Math.atan2(Math.sin(desired - a.yaw), Math.cos(desired - a.yaw));
     a.yaw += Math.max(-0.075, Math.min(0.075, correction * 0.22));
     a.speed = Math.max(0, Math.hypot(tangentX, tangentZ) * 0.94 + impact * 0.04);
-    a.lastContact = {
-      x: hit.x + nx * DRIVE.carHalf,
-      z: hit.z + nz * DRIVE.carHalf,
-      nx, nz,
-      strength: Math.min(1, 0.12 + impact / 13),
-    };
+    a.lastContact = contact;
   }
 
   private score(a: LapState, progress: number, center = 0.5, speed = 0, spinPenalty = 0) {
@@ -575,6 +610,7 @@ export class FastTrainer {
   } {
     if (!this.agents.length) this.resetPopulation(true);
     this.frame += 1;
+    if (this.observation) return this.observeStep(this.observation, dt);
     let alive = 0;
     for (const a of this.agents) {
       this.stepAgent(a, dt);
@@ -602,6 +638,46 @@ export class FastTrainer {
       alive,
       leaderIndex: this.leaderIndex,
     };
+  }
+
+  private observeStep(session: TrainingSession, dt: number) {
+    session.elapsed += dt;
+    this.agents.forEach((agent, index) => {
+      const driver = session.drivers[index];
+      if (!agent.alive && session.elapsed >= driver.restartAt) {
+        agent = this.spawn(agent.brain, (index % 5) - 2, index, agent.coach, -3);
+        agent.lastCpFrame = this.frame;
+        this.agents[index] = agent;
+        driver.attempts++;
+        driver.lapStarted = session.elapsed - dt;
+      }
+      const laps = agent.laps;
+      const wasAlive = agent.alive;
+      this.stepAgent(agent, dt);
+      session.record(driver, agent, laps, wasAlive, this.checkpoints.length);
+    });
+    this.updateLeader();
+    this.bestScore = Math.max(this.bestScore, this.agents[this.leaderIndex].score);
+
+    if (session.elapsed >= session.lapWindow * 0.38 && !this.validationAttemptedThisGen) this.startQualification();
+    this.advanceValidation(8);
+    if (!this.testedLearner && !this.validation && !this.distillation) {
+      const fastest = session.drivers.filter((driver) => !driver.coach && driver.bestTime !== null)
+        .sort((a, b) => a.bestTime! - b.bestTime!)[0];
+      if (fastest) {
+        this.testedLearner = true;
+        this.observedCandidate = fastest.id;
+        this.validation = this.startPolicyLap(this.agents[fastest.id - 1].brain);
+        this.qualificationAttempts++;
+      }
+    }
+    // On difficult edited tracks, give the best observed attempt another coach pass.
+    if (!this.champion && !this.validation && !this.distillation && session.elapsed >= session.lapWindow * 1.4) {
+      const best = this.agents[this.leaderIndex];
+      this.distillation = this.distillPolicy(best.brain.clone(), 6, this.qualificationAttempts);
+    }
+    return { generationDone: false, lapComplete: session.cleanLaps > 0,
+      alive: this.agents.filter((agent) => agent.alive).length, leaderIndex: this.leaderIndex };
   }
 
   /** Best training progress, with 100% reserved for a validated checkpoint. */
@@ -673,7 +749,9 @@ export class FastTrainer {
     if (time !== null && (this.championLapTime === null || time < this.championLapTime)) {
       this.champion = run.state.brain;
       this.championLapTime = time;
+      this.championDriver = this.observedCandidate;
     }
+    this.observedCandidate = null;
   }
 
   private finishGeneration() {

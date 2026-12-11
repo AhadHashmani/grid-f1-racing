@@ -143,6 +143,26 @@ test("Monza seed 42 qualifies a frozen policy and restores its exact replay", (t
   t.diagnostic(`Seed 42, Monza, center rolling start, one clean lap in ${time.toFixed(2)} simulated seconds`);
 });
 
+test("practice keeps a wall correction through a retry before accepting a clean model", (t) => {
+  t.mock.method(Math, "random", seededRandom(42));
+  const trainer = new FastTrainer(track, 16);
+  trainer.startObservation();
+  const session = trainer.observation;
+  const saved = trainer.agents.map((agent) => agent.brain);
+  assert.equal(trainer.champion, null);
+  assert.equal(session.crashCount, 0);
+  for (let tick = 0; tick < 2700 && !trainer.observationDone; tick++) trainer.liveStep();
+  assert.ok(trainer.observationDone);
+  assert.ok(session.elapsed >= session.lapWindow, "qualification alone cannot end live practice");
+  assert.ok(session.elapsed < 2 * session.lapWindow, "the practiced track finishes within two lap windows");
+  assert.ok(session.cleanLaps > 0);
+  const recovering = session.drivers.find((driver) => driver.crashes > 0 && driver.attempts > 1 && driver.lessons > 0);
+  assert.ok(recovering, "a real crash was learned from and retried");
+  assert.equal(trainer.agents[recovering.id - 1].brain, saved[recovering.id - 1]);
+  assert.equal(session.crashCount, session.drivers.reduce((sum, driver) => sum + driver.crashes, 0));
+  assert.equal(complete(trainer.startPolicyLap(trainer.champion)), trainer.championLapTime);
+});
+
 test("race results use the crossing order, including finishes in the same tick", () => {
   const awaiting = { crossingTime: null, done: false };
   const dnf = { crossingTime: null, done: true };
