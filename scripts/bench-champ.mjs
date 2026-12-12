@@ -1,4 +1,5 @@
 import { FastTrack } from "../src/sim/FastTrack.ts";
+import { DRIVE } from "../src/sim/driveParams.ts";
 import { FastTrainer } from "../src/sim/FastTrainer.ts";
 import { CURATED_CIRCUITS } from "../src/track/curatedTracks.ts";
 import { TRACK_WIDTH } from "../src/track/defaultTrack.ts";
@@ -25,4 +26,12 @@ for (const id of ids) {
   while (!lap.done) { lap.step(); minSpeed = Math.min(minSpeed, lap.state.speed); sum += lap.state.speed; n++; }
   console.log("  dist", lap.state.distanceDriven.toFixed(1), "track", track.totalLength.toFixed(1), "avg", (sum / n).toFixed(2),
     "min", minSpeed.toFixed(2), "top", lap.state.topSpeed.toFixed(2), "contacts", lap.state.wallContacts);
+  // Physical floor: full throttle from the rolling start along the same driven distance, no cornering loss.
+  let v = 5.4, d = 0, ft = 0;
+  while (d < lap.state.distanceDriven) {
+    const r = v / DRIVE.maxSpeed;
+    v = Math.min(DRIVE.maxSpeed, v + DRIVE.accel * ((0.43 + 0.57 * (1 - r * r)) - DRIVE.drag * (0.4 + r * r)) / 48);
+    d += v / 48; ft += 1 / 48;
+  }
+  console.log("  floor for this path", ft.toFixed(2), "gap", (t.bestCrossingTime - ft).toFixed(3));
 }
