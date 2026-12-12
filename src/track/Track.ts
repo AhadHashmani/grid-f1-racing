@@ -221,7 +221,7 @@ export class Track {
   private buildSamples() {
     const raw: THREE.Vector3[] = [];
     const n = this.controlPoints.length;
-    const stepsPerSeg = Math.max(8, Math.floor(TRACK_SAMPLES / n));
+    const stepsPerSeg = Math.max(12, Math.floor(TRACK_SAMPLES / n));
 
     for (let i = 0; i < n; i++) {
       for (let s = 0; s < stepsPerSeg; s++) {
@@ -325,10 +325,14 @@ export class Track {
       dashCount,
     );
     let di = 0;
+    const tan3D = new THREE.Vector3();
     for (let i = 0; i < this.samples.length; i += 5) {
       const s = this.samples[i];
+      const prev = this.samples[(i - 1 + this.samples.length) % this.samples.length];
+      const next = this.samples[(i + 1) % this.samples.length];
+      tan3D.copy(next.position).sub(prev.position).normalize();
       dummy.position.copy(s.position).setY(s.position.y + 0.045);
-      dummy.lookAt(s.position.clone().add(s.tangent).setY(s.position.y + 0.045));
+      dummy.lookAt(dummy.position.x + tan3D.x, dummy.position.y + tan3D.y, dummy.position.z + tan3D.z);
       dummy.updateMatrix();
       dashes.setMatrixAt(di++, dummy.matrix);
     }
@@ -353,9 +357,12 @@ export class Track {
     for (let side = -1; side <= 1; side += 2) {
       for (let i = 0; i < this.samples.length; i += kerbStep) {
         const s = this.samples[i];
+        const prev = this.samples[(i - 1 + this.samples.length) % this.samples.length];
+        const next = this.samples[(i + 1) % this.samples.length];
+        tan3D.copy(next.position).sub(prev.position).normalize();
         const edge = s.position.clone().addScaledVector(s.normal, side * (half - 0.55));
         dummy.position.copy(edge).setY(s.position.y + 0.09);
-        dummy.lookAt(edge.clone().add(s.tangent).setY(s.position.y + 0.09));
+        dummy.lookAt(dummy.position.x + tan3D.x, dummy.position.y + tan3D.y, dummy.position.z + tan3D.z);
         dummy.updateMatrix();
         if (Math.floor(i / kerbStep) % 2 === 0) kerbRed.setMatrixAt(ri++, dummy.matrix);
         else kerbWhite.setMatrixAt(wi++, dummy.matrix);
@@ -408,6 +415,9 @@ export class Track {
 
     // The checker blocks mark the crossing line across the road.
     const start = this.samples[0];
+    const startPrev = this.samples[this.samples.length - 1];
+    const startNext = this.samples[1 % this.samples.length];
+    const startTan3D = startNext.position.clone().sub(startPrev.position).normalize();
     const checkMatA = new THREE.MeshBasicMaterial({ color: 0x111111 });
     const checkMatB = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const checks = 8;
@@ -421,7 +431,7 @@ export class Track {
         .copy(start.position)
         .addScaledVector(start.normal, offset)
         .setY(start.position.y + 0.06);
-      box.lookAt(box.position.clone().add(start.tangent));
+      box.lookAt(box.position.x + startTan3D.x, box.position.y + startTan3D.y, box.position.z + startTan3D.z);
       this.meshGroup.add(box);
     }
 
@@ -695,8 +705,16 @@ export class Track {
     const n = this.samples.length;
     const consider: number[] = [];
     if (preferProgress != null && n > 8) {
-      const center = Math.floor((((preferProgress % 1) + 1) % 1) * n) % n;
-      const radius = Math.max(12, Math.floor(n * 0.08));
+      const targetDist = (((preferProgress % 1) + 1) % 1) * total;
+      let lo = 0;
+      let hi = n - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (this.samples[mid].distance < targetDist) lo = mid + 1;
+        else hi = mid;
+      }
+      const center = lo;
+      const radius = Math.max(16, Math.floor(n * 0.12));
       for (let k = -radius; k <= radius; k++) {
         consider.push((center + k + n * 4) % n);
       }
@@ -705,7 +723,9 @@ export class Track {
     }
     for (const i of consider) {
       const sample = this.samples[i];
-      let d = position.distanceToSquared(sample.position);
+      const dx = position.x - sample.position.x;
+      const dz = position.z - sample.position.z;
+      let d = dx * dx + dz * dz;
       if (preferProgress != null) {
         const p = sample.distance / total;
         let dp = Math.abs(p - preferProgress);
@@ -718,8 +738,9 @@ export class Track {
       }
     }
     const sample = this.samples[best];
-    const toCar = position.clone().sub(sample.position);
-    const lateral = toCar.dot(sample.normal);
+    const lateral =
+      (position.x - sample.position.x) * sample.normal.x +
+      (position.z - sample.position.z) * sample.normal.z;
     const onTrack = Math.abs(lateral) <= driveHalf(this.width);
     const progress = sample.distance / total;
     return { progress, index: best, lateral, onTrack };

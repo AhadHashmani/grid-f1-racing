@@ -562,9 +562,10 @@ export class Game {
 
   private syncCarToTrack(car: Car) {
     const { y, pitch } = this.surfacePose(car.position.x, car.position.z, car.yaw, car.lastProgress);
-    car.groundY = y;
+    const roadY = y + 0.02;
+    car.groundY = roadY;
     car.pitch = pitch;
-    car.position.y = y;
+    car.position.y = roadY;
     car.syncMesh();
   }
 
@@ -728,7 +729,7 @@ export class Game {
     this.race = new Race(this.driveTrack, brain, () => {
       const input = this.input.getRacingControls();
       const steer = Number(input.left) - Number(input.right);
-      const rate = steer === 0 ? 9 : 5.5;
+      const rate = steer === 0 ? 15 : 11;
       this.steering = THREE.MathUtils.lerp(this.steering, steer, 1 - Math.exp(-rate * POLICY_STEP_SECONDS));
       return {
         throttle: Number(input.forward && !input.backward),
@@ -806,8 +807,9 @@ export class Game {
     if (!trainer) return;
     const { agents } = trainer;
     let leader = this.learningFocus;
-    if (!agents[leader] || agents[leader].coach !== this.watchCoach) {
+    if (!agents[leader] || !agents[leader].alive || agents[leader].coach !== this.watchCoach) {
       let score = -Infinity;
+      leader = -1;
       for (let i = 0; i < agents.length; i++) {
         const agent = agents[i];
         if (!agent.alive || agent.coach !== this.watchCoach || agent.score <= score) continue;
@@ -1016,6 +1018,7 @@ export class Game {
     car.alive = state.alive;
     car.lapCount = state.laps;
     car.lastProgress = THREE.MathUtils.euclideanModulo(previous.progress + progressDelta * alpha, 1);
+    car.steerInput = state.lastSteer;
     car.updateWheels(dt, state.lastSteer);
     this.syncCarToTrack(car);
   }

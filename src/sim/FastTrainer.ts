@@ -51,6 +51,8 @@ export type DriverTelemetry = {
 const RAYS = DRIVE.rayCount;
 export const FAST_INPUTS = senseInputSize();
 export const POLICY_STEP_SECONDS = 1 / 48;
+/** Lap-time evolution-strategy candidates tried after the line/pace search. */
+const ES_TRIALS = 60;
 
 export type LapControls = { throttle: number; steer: number; brake: number };
 
@@ -330,8 +332,9 @@ export class FastTrainer {
     this.input[RAYS + 6] = (reference?.speed ?? (pace + (paceNext - pace) * (paceIndex - paceStart))) / DRIVE.maxSpeed;
     const front = this.input[Math.floor(RAYS / 2)];
     const offset = Math.abs(this.input[RAYS + 1]);
-    let look = 5 + a.speed * 0.25;
-    if (front < 0.43 || offset > 0.45) look *= 0.7;
+    const curve = Math.abs(this.input[RAYS + 3]);
+    let look = choice ? 4.6 + a.speed * 0.22 : 5 + a.speed * 0.25;
+    if (front < 0.43 || offset > 0.45 || (choice && curve > 0.45)) look *= 0.72;
     const lookAhead = proj.progress + look / total;
     const target = line?.sample(lookAhead) ?? this.track.sampleAtProgress(lookAhead);
     const headingError = Math.atan2(target.x - a.x, target.z - a.z) - a.yaw;
@@ -596,17 +599,25 @@ export class FastTrainer {
     const { nx, nz } = contact;
     const tangentX = vx - nx * impact;
     const tangentZ = vz - nz * impact;
+    const tangentSpeed = Math.hypot(tangentX, tangentZ);
+    const forwardDot = tangentX * hit.tx + tangentZ * hit.tz;
+    // On steep/head-on hits, deflect toward the forward track tangent so the car never chatters into the wall.
+    const headOn = tangentSpeed <= 2.5 || forwardDot < 0;
+    const guideX = headOn ? hit.tx * Math.max(4, a.speed * 0.45) : tangentX;
+    const guideZ = headOn ? hit.tz * Math.max(4, a.speed * 0.45) : tangentZ;
+    const push = Math.max(impact, 1.2);
     const slide = this.track.resolveMove(a.x, a.z,
-      a.x + (tangentX - nx * impact * 0.08) * dt * 0.65,
-      a.z + (tangentZ - nz * impact * 0.08) * dt * 0.65,
+      a.x + (guideX - nx * push * 0.14) * dt * 0.65,
+      a.z + (guideZ - nz * push * 0.14) * dt * 0.65,
       hit.progress, a.yaw);
     a.x = slide.x;
     a.z = slide.z;
 
-    const desired = Math.atan2(tangentX - nx * impact * 0.15, tangentZ - nz * impact * 0.15);
+    const desired = Math.atan2(guideX - nx * push * 0.24, guideZ - nz * push * 0.24);
     const correction = Math.atan2(Math.sin(desired - a.yaw), Math.cos(desired - a.yaw));
-    a.yaw += Math.max(-0.075, Math.min(0.075, correction * 0.22));
-    a.speed = Math.max(0, Math.hypot(tangentX, tangentZ) * 0.94 + impact * 0.04);
+    const maxTurn = headOn ? 0.16 : 0.085;
+    a.yaw += Math.max(-maxTurn, Math.min(maxTurn, correction * 0.28));
+    a.speed = Math.max(0, tangentSpeed * 0.94 + impact * 0.04);
     a.lastContact = contact;
   }
 
@@ -701,7 +712,7 @@ export class FastTrainer {
       this.paceBaseline = this.preciseChampionTime;
       this.paceSearch = this.searchForPace();
     }
-    this.advancePaceSearch(72);
+    this.advancePaceSearch(110);
     if (!this.testedLearner && !this.validation && !this.distillation) {
       const fastest = session.drivers.filter((driver) => !driver.coach && driver.bestTime !== null)
         .sort((a, b) => a.bestTime! - b.bestTime!)[0];
@@ -821,28 +832,114 @@ export class FastTrainer {
   private *searchForPace(): Generator<void> {
     const finalists: FastBrain[] = [];
     if (this.incumbent) yield* this.timePaceCandidate(this.incumbent);
-    const plans: readonly [LineChoice, number][] = [[2, 2], [1, 1], [3, 2], [2, 0], [3, 0], [2, 1]];
+    const plans: readonly [LineChoice, number][] = [
+      [3, 0], [2, 0], [1, 0], [3, 1], [2, 1], [1, 1],
+    ];
     for (const [line, pass] of plans) {
       const brain = FastBrain.centerlineSeed(FAST_INPUTS);
       brain.racingLine = line;
-      yield* this.distillPolicy(brain, line === 3 ? 7 : 8, pass, false);
+      yield* this.distillPolicy(brain, 6, pass, false);
+      yield* this.refineOnPolicy(brain, pass, 3);
       yield* this.timePaceCandidate(brain);
-      // A promising line can need a different steering gain even if its first lap crashes.
-      if (line === 3 || line === 2 && pass === 2) finalists.push(brain);
+      if (line >= 2 || pass === 0) finalists.push(brain);
     }
 
     for (const candidate of finalists) {
-      yield* this.timePaceCandidate(this.adjustPace(candidate, 0.65, -0.19, 0.99));
-      yield* this.timePaceCandidate(this.adjustPace(candidate, 0.32, -0.10, 1.12));
+      yield* this.timePaceCandidate(this.adjustPace(candidate, 0.7, -0.22, 1.04));
+      yield* this.timePaceCandidate(this.adjustPace(candidate, 0.35, -0.1, 1.12));
     }
 
     // Only keep changes that produce a quicker complete, collision-free replay.
     const refinements = [
-      [0.52, -0.16, 1], [0.45, -0.21, 1.05], [0.32, -0.075, 0.95], [0.25, -0.12, 1.10],
-      [0.27, -0.08, 1], [0.42, -0.04, 1.025], [0.16, -0.21, 1], [0.18, 0, 0.95],
+      [0.65, -0.22, 1.02], [0.52, -0.16, 1.06], [0.42, -0.18, 0.98], [0.28, -0.12, 1.1],
+      [0.35, -0.06, 1.04], [0.18, -0.22, 1], [0.22, 0, 0.96],
     ] as const;
     for (const [throttle, brake, steer] of refinements) {
-      yield* this.timePaceCandidate(this.adjustPace(this.champion!, throttle, brake, steer));
+      if (this.champion) yield* this.timePaceCandidate(this.adjustPace(this.champion, throttle, brake, steer));
+    }
+
+    // Lap-time evolution strategy over every weight: a (1+1)-ES with 1/5-success-rule step size.
+    // Fitness is the real crossing time of a collision-free replay, so the search optimizes the
+    // actual objective (braking points, apex position, exit throttle) instead of an imitation proxy.
+    if (this.champion) yield* this.evolveLapTime(ES_TRIALS);
+  }
+
+  private *evolveLapTime(trials: number): Generator<void> {
+    let seed = 0x9e3779b9;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-9, rand()))) * Math.cos(2 * Math.PI * rand());
+    let sigma = 0.05;
+    let wins = 0;
+    let tried = 0;
+    for (let n = 0; n < trials; n++) {
+      const parent = this.champion!;
+      const candidate = parent.clone();
+      const density = n % 3 === 0 ? 1 : n % 3 === 1 ? 0.35 : 0.12;
+      const layers: readonly [Float32Array, number][] = [
+        [candidate.w2, 1], [candidate.b2, 1], [candidate.w1, 0.6], [candidate.b1, 0.6],
+      ];
+      for (const [arr, gain] of layers) {
+        for (let i = 0; i < arr.length; i++) {
+          if (rand() < density) arr[i] = Math.max(-2.5, Math.min(2.5, arr[i] + gauss() * sigma * gain));
+        }
+      }
+      const before = this.preciseChampionTime;
+      yield* this.timePaceCandidate(candidate, before + 0.02);
+      tried++;
+      if (this.preciseChampionTime < before) wins++;
+      if (tried === 8) {
+        sigma = Math.max(0.006, Math.min(0.12, sigma * (wins / tried > 0.2 ? 1.35 : 0.72)));
+        tried = 0;
+        wins = 0;
+      }
+    }
+  }
+
+  /** On-policy DAgger rollouts: fix real closed-loop corner drift and pre-crash mistakes. */
+  private *refineOnPolicy(brain: FastBrain, pass: number, rollouts = 3): Generator<void> {
+    const expert = new Float32Array(3);
+    const maxTicks = Math.ceil(Math.max(60, this.track.totalLength / 8) / POLICY_STEP_SECONDS);
+    for (let r = 0; r < rollouts; r++) {
+      const state = this.createLapState(0, -3, 5);
+      const recent: { input: Float32Array; target: Float32Array }[] = [];
+      const recover = r === 0;
+      for (let frame = 1; frame <= maxTicks && state.alive && state.laps === 0; frame++) {
+        const prevContacts = state.wallContacts;
+        this.sense(state, brain.racingLine);
+        brain.think(this.input, this.out);
+        this.teachRacePace(expert, pass);
+
+        const err =
+          Math.abs(this.out[0] - expert[0]) +
+          Math.abs(this.out[1] - expert[1]) +
+          Math.abs(this.out[2] - expert[2]);
+        if (err > 0.035 || Math.abs(this.input[RAYS + 1]) > 0.05) {
+          brain.imitate(this.input, expert[0], expert[1], expert[2], r === 0 ? 0.085 : 0.06);
+          this.imitationSamples += 1;
+        }
+        if (recent.length >= 12) recent.shift();
+        recent.push({ input: new Float32Array(this.input), target: new Float32Array(expert) });
+
+        // Rollout 0 recovers from wall touches so the entire circuit is covered in one pass; later rollouts run pure policy.
+        const blend = r === 0 ? 0.2 : 0;
+        const t = this.out[0] * (1 - blend) + expert[0] * blend;
+        const s = this.out[1] * (1 - blend) + expert[1] * blend;
+        const b = this.out[2] * (1 - blend) + expert[2] * blend;
+        this.integrate(state, POLICY_STEP_SECONDS, t, s * steerAuthority(state.speed), b, frame, null, recover);
+
+        if (!state.alive || state.wallContacts > prevContacts) {
+          for (let rep = 0; rep < 3; rep++) {
+            for (const snap of recent) {
+              brain.imitate(snap.input, snap.target[0], snap.target[1], snap.target[2], 0.14);
+            }
+          }
+          if (!recover) break;
+        }
+        yield;
+      }
     }
   }
 
@@ -855,10 +952,12 @@ export class FastTrainer {
     return tuned;
   }
 
-  private *timePaceCandidate(brain: FastBrain) {
+  private *timePaceCandidate(brain: FastBrain, cutoff = Infinity) {
     const lap = this.startPolicyLap(brain);
     while (!lap.done) {
       lap.step();
+      // A replay already slower than the cutoff cannot become the champion; stop paying for it.
+      if (lap.state.framesAlive * POLICY_STEP_SECONDS > cutoff) break;
       yield;
     }
     const time = lap.state.wallContacts === 0 ? lap.crossingTime : null;
@@ -881,7 +980,7 @@ export class FastTrainer {
 
   /** Yield between samples so the browser can split imitation across frames. */
   private *distillPolicy(brain: FastBrain, epochs: number, pass = 0, showProgress = true): Generator<void, FastBrain> {
-    const steps = 560;
+    const steps = brain.racingLine ? 440 : 560;
     if (showProgress) {
       this.distillationStart = this.imitationSamples;
       this.distillationTarget = steps * epochs;
@@ -889,19 +988,21 @@ export class FastTrainer {
     for (let epoch = 0; epoch < epochs; epoch++) {
       for (let step = 0; step < steps; step++) {
         const progress = ((step * 33 + epoch * 37 + pass * 29) % steps) / steps;
-        const latNoise = (((step * 3 + epoch * 5) % 13) - 6) * 0.5;
-        const yawNoise = (((step * 2 + epoch) % 11) - 5) * 0.07;
+        const noiseScale = brain.racingLine ? (step % 3 === 0 ? 0.45 : 0.18) : 0.5;
+        const latNoise = (((step * 3 + epoch * 5) % 13) - 6) * noiseScale;
+        const yawNoise = (((step * 2 + epoch) % 11) - 5) * (brain.racingLine ? 0.05 : 0.07);
         const s = this.track.sampleAtProgress(progress);
         const line = this.lineFor(brain.racingLine)?.sample(progress);
         const x = (line?.x ?? s.x) + s.nx * latNoise;
         const z = (line?.z ?? s.z) + s.nz * latNoise;
         const yaw = Math.atan2(s.tx, s.tz) + yawNoise;
-        const speed = 5 + ((step + epoch * 4) % 21);
+        const speed = 5 + ((step + epoch * 4) % (brain.racingLine ? 22 : 21));
         const pose = { x, z, yaw, speed, progress };
         this.sense(pose, brain.racingLine);
         if (brain.racingLine) this.teachRacePace(this.out, pass);
         else this.coachDrive(pose, this.out, false);
-        brain.imitate(this.input, this.out[0], this.out[1], this.out[2], pass === 0 ? 0.10 : 0.065);
+        const lr = brain.racingLine ? (epoch < 2 ? 0.11 : 0.07) : (pass === 0 ? 0.10 : 0.065);
+        brain.imitate(this.input, this.out[0], this.out[1], this.out[2], lr);
         this.imitationSamples += 1;
         yield;
       }
@@ -914,14 +1015,16 @@ export class FastTrainer {
     const bearing = this.input[RAYS + 5];
     const speed = this.input[RAYS];
     const front = this.input[Math.floor(RAYS / 2)];
-    const clearance = 1 - Math.max(0, 0.33 - front) * 0.8;
-    const exit = 1 - Math.max(0, Math.abs(bearing) - 0.24) * 0.9;
-    const margin = 0.035 * (pass % 3);
-    const pace = Math.max(0.27, Math.min(this.input[RAYS + 6] - margin, exit, clearance));
+    const clearance = front < 0.22 ? 1 - (0.22 - front) * 1.4 : 1;
+    const exit = Math.abs(bearing) > 0.36 ? 1 - (Math.abs(bearing) - 0.36) * 0.9 : 1;
+    const margin = pass % 3 === 1 ? 0.02 : pass % 3 === 2 ? 0.04 : 0;
+    const pace = Math.max(0.28, Math.min(this.input[RAYS + 6] - margin, exit, clearance));
     const delta = pace - speed;
-    out[0] = Math.max(0.005, Math.min(0.995, 0.98 + delta * 7));
-    out[1] = Math.max(-1, Math.min(1, bearing * 1.85 + lateral * 0.3));
-    out[2] = Math.max(0.004, Math.min(0.995, (-delta - 0.035) * 5));
+    // Clean binary-like F1 throttle/brake switch so the car never drags brakes while on power.
+    out[0] = delta >= -0.015 ? 0.995 : Math.max(0.005, 0.92 + delta * 11);
+    const steerGain = 1.88 + speed * 0.34;
+    out[1] = Math.max(-1, Math.min(1, bearing * steerGain + lateral * 0.38));
+    out[2] = delta >= -0.015 ? 0.002 : Math.min(0.995, (-delta - 0.015) * 6.5);
   }
 
   runGeneration(): { best: number; laps: number; frames: number } {

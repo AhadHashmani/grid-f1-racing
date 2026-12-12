@@ -138,10 +138,29 @@ export class FastTrack {
     }
   }
 
+  private indexAtProgress(progress: number): number {
+    const n = this.sdist.length;
+    if (n === 0) return 0;
+    const target = ((progress % 1) + 1) % 1;
+    const dist = target * this.totalLength;
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.sdist[mid] < dist) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && Math.abs(this.sdist[lo - 1] - dist) < Math.abs(this.sdist[lo] - dist)) {
+      return lo - 1;
+    }
+    return lo;
+  }
+
   /** Fast zero-allocation nearest sample index. */
   private projectIndex(x: number, z: number, preferProgress?: number): number {
     let best = 0;
     let bestScore = Infinity;
+    let bestDistSq = Infinity;
     const total = Math.max(this.totalLength, 1);
     const n = this.sx.length;
     const sx = this.sx;
@@ -149,24 +168,25 @@ export class FastTrack {
     const sdist = this.sdist;
 
     if (preferProgress != null && n > 8) {
-      const wrappedP = ((preferProgress % 1) + 1) % 1;
-      const center = Math.floor(wrappedP * n) % n;
-      const radius = Math.max(14, Math.floor(n * 0.1));
+      const center = this.indexAtProgress(preferProgress);
+      const radius = Math.max(16, Math.floor(n * 0.12));
       for (let k = -radius; k <= radius; k++) {
         const i = (center + k + n * 4) % n;
         const dx = sx[i] - x;
         const dz = sz[i] - z;
+        const distSq = dx * dx + dz * dz;
         const p = sdist[i] / total;
         let dp = Math.abs(p - preferProgress);
         if (dp > 0.5) dp = 1 - dp;
-        const d = dx * dx + dz * dz + dp * dp * 400;
+        const d = distSq + dp * dp * 400;
         if (d < bestScore) {
           bestScore = d;
+          bestDistSq = distSq;
           best = i;
         }
       }
       // If close to the local ribbon, return without touching the spatial grid
-      if (bestScore <= this.width * this.width * 1.1) {
+      if (bestDistSq <= this.width * this.width * 0.65) {
         return best;
       }
     }
@@ -278,10 +298,14 @@ export class FastTrack {
   cameraFloor(x: number, z: number, preferProgress: number): number {
     const local = this.surfaceAt(x, z, preferProgress);
     const nearest = this.surfaceAt(x, z);
-    const shoulder = this.width * 0.5 + DRIVE.wallDepth + 0.55;
+    const roadHalf = this.width * 0.5;
+    const shoulder = roadHalf + DRIVE.wallDepth + 0.55;
     const floor = (surface: typeof local) => {
-      const edge = Math.max(0, Math.min(1, (shoulder + 2.8 - surface.distance) / 2.8));
-      return edge * (heightAt(surface.progress, this.elevation) + 0.95);
+      const roadH = heightAt(surface.progress, this.elevation);
+      // On asphalt itself the surface is flat tarmac; only raise to barrier height near/over the walls.
+      const barrierBlend = Math.max(0, Math.min(1, (surface.distance - (roadHalf - 0.6)) / 0.9));
+      const shoulderFade = Math.max(0, Math.min(1, (shoulder + 2.8 - surface.distance) / 2.8));
+      return shoulderFade * (roadH + 0.05 + barrierBlend * 1.32);
     };
     return Math.max(0, floor(local), floor(nearest));
   }
@@ -545,22 +569,7 @@ export class FastTrack {
   }
 
   sampleAtProgress(progress: number) {
-    const target = ((progress % 1) + 1) % 1;
-    const dist = target * this.totalLength;
-    const sdist = this.sdist;
-    const n = sdist.length;
-    if (n === 0) return this.samples[0];
-    let lo = 0;
-    let hi = n - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (sdist[mid] < dist) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo > 0 && Math.abs(sdist[lo - 1] - dist) < Math.abs(sdist[lo] - dist)) {
-      return this.samples[lo - 1];
-    }
-    return this.samples[lo];
+    return this.samples[this.indexAtProgress(progress)] ?? this.samples[0];
   }
 
   /**

@@ -29,6 +29,10 @@ export class ChaseCamera {
   reset() {
     this.initialized = false;
     this.shake = 0;
+    this.floorHeight = 0;
+    this.chaseAim = 1;
+    this.chaseDistance = 8.5;
+    this.chaseHeight = 4.25;
   }
 
   setStyle(style: CameraStyle) {
@@ -49,19 +53,26 @@ export class ChaseCamera {
       return;
     }
 
+    const pitchAngle = this.style === "cockpit" ? -car.pitch * 0.96 : 0;
     const quat = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(this.style === "swarm" || this.reducedMotion ? 0 : -car.pitch * 0.6, car.yaw, 0, "YXZ"),
+      new THREE.Euler(pitchAngle, car.yaw, 0, "YXZ"),
     );
     const idealOffset = this.style === "swarm" ? this.swarmOffset : this.cockpitOffset;
     const idealLook = this.style === "swarm" ? this.swarmLook : this.cockpitLook;
     const offset = idealOffset.clone().applyQuaternion(quat).add(car.position);
     const look = idealLook.clone().applyQuaternion(quat).add(car.position);
 
-    if (this.style === "cockpit" && !this.reducedMotion) {
-      offset.y += Math.min(Math.abs(car.speed) * 0.004, 0.25);
+    if (this.style === "cockpit") {
+      if (!this.reducedMotion) {
+        offset.y += Math.min(Math.abs(car.speed) * 0.004, 0.25);
+      }
+      if (floorAt) {
+        offset.y = Math.max(offset.y, floorAt(offset.x, offset.z) + 1.15);
+        look.y = Math.max(look.y, floorAt(look.x, look.z) + 0.65);
+      }
     }
 
-    if (!this.initialized || this.style === "cockpit") {
+    if (!this.initialized || this.style === "cockpit" || offset.distanceToSquared(this.currentPos) > 625) {
       this.currentPos.copy(offset);
       this.currentLook.copy(look);
       this.initialized = true;
@@ -89,8 +100,9 @@ export class ChaseCamera {
   private updateChase(car: Car, dt: number, floorAt?: (x: number, z: number) => number) {
     const portrait = this.camera.aspect < 0.9;
     const distance = (portrait ? 10 : 8.5) + (this.reducedMotion ? 0 : Math.min(car.speed * 0.055, 1.6));
-    const height = portrait ? 5.2 : 4.25;
-    const aim = 1 + (this.reducedMotion ? 0 : THREE.MathUtils.clamp(car.pitch, -0.32, 0.32) * 3);
+    const descentLift = this.reducedMotion ? 0 : Math.max(0, -car.pitch) * 1.4;
+    const height = (portrait ? 5.2 : 4.25) + descentLift;
+    const aim = 1 + (this.reducedMotion ? 0 : THREE.MathUtils.clamp(car.pitch, -0.35, 0.35) * 2.5);
     const follow = this.initialized ? 1 - Math.exp(-10 * dt) : 1;
     this.chaseDistance = THREE.MathUtils.lerp(this.chaseDistance, distance, follow);
     this.chaseHeight = THREE.MathUtils.lerp(this.chaseHeight, height, follow);
