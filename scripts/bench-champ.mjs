@@ -19,7 +19,7 @@ for (const id of ids) {
   while (!t.observationDone && ticks < 200000) { t.liveStep(); ticks++; }
   console.log(id, "done", t.observationDone, "baseline", t.paceBaseline?.toFixed(2), "best", t.bestCrossingTime?.toFixed(3),
     "trials", t.paceTrials, "ms", Date.now() - t0);
-  console.log("  first10", t.paceResults.slice(0,13).map(r=>r.line+":"+(r.time?.toFixed(2)??"x")).join(" "), "champLine", t.champion.racingLine);
+  console.log("  first10", t.paceResults.slice(0,13).map(r=>r.line+":"+(r.time?.toFixed(2)??"x")).join(" "), "champLine", t.champion.racingLine, "spec", !!t.champion.lineSpec);
   const lap = t.startPolicyLap(t.champion);
   let minSpeed = 99, sum = 0, n = 0;
   while (!lap.done) { lap.step(); minSpeed = Math.min(minSpeed, lap.state.speed); sum += lap.state.speed; n++; }

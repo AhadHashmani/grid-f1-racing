@@ -1,6 +1,6 @@
 import { FastBrain } from "./FastBrain";
 import { FastTrack } from "./FastTrack";
-import { RacingLine, type LineChoice } from "./RacingLine";
+import { LINE_KNOTS, NO_LINE, RacingLine, type LineChoice, type LineRef, type LineSpec } from "./RacingLine";
 import { TrainingSession } from "./TrainingSession";
 import { BRAIN_HIDDEN, DRIVE, senseInputSize, steerAuthority } from "./driveParams";
 
@@ -53,6 +53,8 @@ export const FAST_INPUTS = senseInputSize();
 export const POLICY_STEP_SECONDS = 1 / 48;
 /** Lap-time evolution-strategy candidates tried after the line/pace search. */
 const ES_TRIALS = 60;
+/** Analytic racing-line candidates scored per base line. */
+const LINE_EVALS = 1600;
 
 export type LapControls = { throttle: number; steer: number; brake: number };
 
@@ -80,7 +82,7 @@ export class FastTrainer {
   championLapTime: number | null = null;
   /** Index of the current generation leader (highest score / progress). */
   leaderIndex = 0;
-  private readonly racingLines = new Map<LineChoice, RacingLine>();
+  private readonly racingLines = new Map<string, RacingLine>();
   private readonly cornerSpeeds = new Float32Array(256);
   private out = new Float32Array(3);
   private input = new Float32Array(FAST_INPUTS);
@@ -283,17 +285,23 @@ export class FastTrainer {
     this.resetPopulation(true);
   }
 
-  private lineFor(choice: LineChoice) {
+  private lineFor(ref: LineRef) {
+    const choice = ref.racingLine;
     if (!choice) return undefined;
-    let line = this.racingLines.get(choice);
+    const spec = ref.lineSpec;
+    const key = spec ? `${choice}:${spec.deltas.map((d) => d.toFixed(3)).join(",")}` : `${choice}`;
+    let line = this.racingLines.get(key);
     if (!line) {
-      line = new RacingLine(this.track, choice);
-      this.racingLines.set(choice, line);
+      // Optimizer candidates are one-shot; keep the cache to presets, champions and a few recent specs.
+      if (this.racingLines.size > 24) this.racingLines.clear();
+      line = new RacingLine(this.track, choice, spec);
+      this.racingLines.set(key, line);
     }
     return line;
   }
 
-  private sense(a: Pick<LapState, "x" | "z" | "yaw" | "speed" | "progress">, choice: LineChoice = 0) {
+  private sense(a: Pick<LapState, "x" | "z" | "yaw" | "speed" | "progress">, ref: LineRef = NO_LINE) {
+    const choice = ref.racingLine;
     for (let i = 0; i < RAYS; i++) {
       const t = i / (RAYS - 1);
       const rel = DRIVE.raySpread / 2 - DRIVE.raySpread * t;
@@ -309,7 +317,7 @@ export class FastTrainer {
     }
     const proj = this.track.project(a.x, a.z, a.progress);
     this.input[RAYS] = Math.min(1, a.speed / DRIVE.maxSpeed);
-    const line = this.lineFor(choice);
+    const line = this.lineFor(ref);
     const reference = line?.sample(proj.progress);
     this.input[RAYS + 1] = Math.max(-1, Math.min(1, (proj.lateral - (reference?.offset ?? 0)) / (this.track.width * 0.5)));
     this.input[RAYS + 2] = Math.sin(a.yaw) * proj.tx + Math.cos(a.yaw) * proj.tz;
@@ -425,7 +433,7 @@ export class FastTrainer {
   startPolicyLap(brain: FastBrain, lane = 0, recoverOnContact = false): PolicyLap {
     const state = this.spawn(brain.clone(), lane, 0, false, -3);
     return this.startTimedLap(state, () => {
-      this.sense(state, state.brain.racingLine);
+      this.sense(state, state.brain);
       state.brain.think(this.input, this.out);
       return { throttle: this.out[0], steer: this.out[1], brake: this.out[2] };
     }, recoverOnContact);
@@ -844,6 +852,20 @@ export class FastTrainer {
       if (line >= 2 || pass === 0) finalists.push(brain);
     }
 
+    // Optimize the line itself (geometry + resulting speed profile) on lap time, then teach the net to follow it.
+    for (const base of [3, 2] as const) {
+      const spec = yield* this.optimizeLine(base);
+      for (const pass of [0, 1]) {
+        const brain = FastBrain.centerlineSeed(FAST_INPUTS);
+        brain.racingLine = base;
+        brain.lineSpec = spec;
+        yield* this.distillPolicy(brain, 6, pass, false);
+        yield* this.refineOnPolicy(brain, pass, 3);
+        yield* this.timePaceCandidate(brain);
+        if (pass === 0) finalists.push(brain);
+      }
+    }
+
     for (const candidate of finalists) {
       yield* this.timePaceCandidate(this.adjustPace(candidate, 0.7, -0.22, 1.04));
       yield* this.timePaceCandidate(this.adjustPace(candidate, 0.35, -0.1, 1.12));
@@ -862,6 +884,46 @@ export class FastTrainer {
     // Fitness is the real crossing time of a collision-free replay, so the search optimizes the
     // actual objective (braking points, apex position, exit throttle) instead of an imitation proxy.
     if (this.champion) yield* this.evolveLapTime(ES_TRIALS);
+  }
+
+  /**
+   * (1+1)-ES over the racing line's lateral offsets, scored by the analytic lap time of the resulting
+   * apex geometry and speed envelope. Thousands of lines are scored without ever running the car.
+   */
+  private *optimizeLine(base: Exclude<LineChoice, 0>): Generator<void, LineSpec> {
+    let seed = 0x2545f491 + base;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-9, rand()))) * Math.cos(2 * Math.PI * rand());
+    let best: LineSpec = { base, deltas: new Array<number>(LINE_KNOTS).fill(0) };
+    let bestTime = new RacingLine(this.track, base, best).estimatedLapTime();
+    let sigma = 0.9;
+    let wins = 0;
+    for (let n = 1; n <= LINE_EVALS; n++) {
+      const deltas = best.deltas.slice();
+      const width = 1 + Math.floor(rand() * 5);
+      const start = Math.floor(rand() * LINE_KNOTS);
+      // Perturb a short run of neighbouring knots so the line moves as a smooth bulge, not a spike.
+      for (let k = 0; k < width; k++) {
+        const index = (start + k) % LINE_KNOTS;
+        deltas[index] = Math.max(-6, Math.min(6, deltas[index] + gauss() * sigma));
+      }
+      const candidate: LineSpec = { base, deltas };
+      const time = new RacingLine(this.track, base, candidate).estimatedLapTime();
+      if (time < bestTime) {
+        bestTime = time;
+        best = candidate;
+        wins++;
+      }
+      if (n % 40 === 0) {
+        sigma = Math.max(0.08, Math.min(1.4, sigma * (wins / 40 > 0.2 ? 1.3 : 0.75)));
+        wins = 0;
+        yield;
+      }
+    }
+    return best;
   }
 
   private *evolveLapTime(trials: number): Generator<void> {
@@ -908,7 +970,7 @@ export class FastTrainer {
       const recover = r === 0;
       for (let frame = 1; frame <= maxTicks && state.alive && state.laps === 0; frame++) {
         const prevContacts = state.wallContacts;
-        this.sense(state, brain.racingLine);
+        this.sense(state, brain);
         brain.think(this.input, this.out);
         this.teachRacePace(expert, pass);
 
@@ -992,13 +1054,13 @@ export class FastTrainer {
         const latNoise = (((step * 3 + epoch * 5) % 13) - 6) * noiseScale;
         const yawNoise = (((step * 2 + epoch) % 11) - 5) * (brain.racingLine ? 0.05 : 0.07);
         const s = this.track.sampleAtProgress(progress);
-        const line = this.lineFor(brain.racingLine)?.sample(progress);
+        const line = this.lineFor(brain)?.sample(progress);
         const x = (line?.x ?? s.x) + s.nx * latNoise;
         const z = (line?.z ?? s.z) + s.nz * latNoise;
         const yaw = Math.atan2(s.tx, s.tz) + yawNoise;
         const speed = 5 + ((step + epoch * 4) % (brain.racingLine ? 22 : 21));
         const pose = { x, z, yaw, speed, progress };
-        this.sense(pose, brain.racingLine);
+        this.sense(pose, brain);
         if (brain.racingLine) this.teachRacePace(this.out, pass);
         else this.coachDrive(pose, this.out, false);
         const lr = brain.racingLine ? (epoch < 2 ? 0.11 : 0.07) : (pass === 0 ? 0.10 : 0.065);

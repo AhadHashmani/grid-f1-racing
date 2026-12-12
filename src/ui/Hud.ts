@@ -1,3 +1,5 @@
+import qrcode from "qrcode-generator";
+import { loadProfile, loginUrl } from "../profile/Profile";
 import type { FastTrainer } from "../sim/FastTrainer";
 import { trainingReport } from "./TrainingReport";
 import { TrainingLab } from "./TrainingLab";
@@ -97,6 +99,15 @@ export class Hud {
       button.title = ready ? "" : "Unlocks after a clean learned lap";
     }
     this.root.querySelector<HTMLElement>("#home-race-hint")!.hidden = ready;
+  }
+
+  private renderLogin() {
+    const profile = loadProfile();
+    this.root.querySelector("#login-name")!.textContent = profile.name;
+    const qr = qrcode(0, "M");
+    qr.addData(loginUrl(profile));
+    qr.make();
+    this.root.querySelector("#login-qr")!.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 2, scalable: true });
   }
 
   setCircuit(name: string) {
@@ -304,6 +315,14 @@ export class Hud {
             <button type="button" class="action-btn" data-action="start-edit">Shape the track</button>
             <button type="button" class="action-btn ghost" data-action="start-race" id="home-race">Race champion</button>
           </div>
+          <div class="login-card" id="login-card">
+            <div class="login-qr" id="login-qr" role="img" aria-label="QR code to sign in on a phone"></div>
+            <div class="login-text">
+              <strong id="login-name"></strong>
+              <span>Signed in · applies to every mode</span>
+              <small>Scan with your phone to sign in there as the same driver.</small>
+            </div>
+          </div>
           <p class="overlay-note" id="home-race-hint">Race unlocks after the learned driver completes a clean lap.</p>
         </div>
         <div class="overlay-card" id="circuits-panel" hidden>
@@ -326,6 +345,7 @@ export class Hud {
     this.raceGapEl = this.root.querySelector("#stat-gap")!;
     this.circuitEl = this.root.querySelector("#active-circuit")!;
     this.homePanel = this.root.querySelector("#home-panel")!;
+    this.renderLogin();
     this.circuitsPanel = this.root.querySelector("#circuits-panel")!;
     this.resultPanel = this.root.querySelector("#result-panel")!;
     this.homeRaceEl = this.root.querySelector("#home-race")!;

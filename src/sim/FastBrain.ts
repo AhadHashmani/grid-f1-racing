@@ -1,5 +1,5 @@
 import { DRIVE } from "./driveParams";
-import type { LineChoice } from "./RacingLine";
+import type { LineChoice, LineSpec } from "./RacingLine";
 import { CrashBook } from "./CrashMemory";
 
 /** Compact continuous-output network for fast neuroevolution. */
@@ -13,6 +13,8 @@ export class FastBrain {
   readonly hidden: number;
   readonly outSize: number;
   racingLine: LineChoice = 0;
+  /** Lap-time-optimized refinement of the preset line; saved with the weights so replays match. */
+  lineSpec: LineSpec | null = null;
   /** Lessons from crashes — inherited by clones / children. */
   crashBook = new CrashBook();
   private hiddenActs: Float32Array;
@@ -131,6 +133,7 @@ export class FastBrain {
     c.b2.set(this.b2);
     c.crashBook = this.crashBook.clone();
     c.racingLine = this.racingLine;
+    c.lineSpec = this.lineSpec ? { base: this.lineSpec.base, deltas: [...this.lineSpec.deltas] } : null;
     return c;
   }
 
@@ -235,6 +238,7 @@ export class FastBrain {
       hidden: this.hidden,
       outSize: this.outSize,
       racingLine: this.racingLine,
+      lineSpec: this.lineSpec,
       w1: Array.from(this.w1),
       b1: Array.from(this.b1),
       w2: Array.from(this.w2),
@@ -251,6 +255,11 @@ export class FastBrain {
     b.b2.set(data.b2);
     b.crashBook = CrashBook.fromJSON(data.crashBook);
     b.racingLine = data.racingLine === 1 || data.racingLine === 2 || data.racingLine === 3 ? data.racingLine : 0;
+    const spec = (data as { lineSpec?: LineSpec | null }).lineSpec;
+    if (spec && b.racingLine && spec.base === b.racingLine && Array.isArray(spec.deltas) &&
+        spec.deltas.length >= 8 && spec.deltas.length <= 128 && spec.deltas.every((d) => Number.isFinite(d))) {
+      b.lineSpec = { base: spec.base, deltas: [...spec.deltas] };
+    }
     return b;
   }
 }

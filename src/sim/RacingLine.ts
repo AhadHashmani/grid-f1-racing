@@ -4,18 +4,63 @@ import type { FastTrack } from "./FastTrack";
 
 export type LineChoice = 0 | 1 | 2 | 3;
 
+/** A lap-time-optimized line: lateral deltas (metres) layered on a preset line, spaced evenly around the lap. */
+export type LineSpec = { base: Exclude<LineChoice, 0>; deltas: number[] };
+
+export const LINE_KNOTS = 40;
+
+/** The driver's line reference: a preset choice, optionally refined by an optimized spec. */
+export type LineRef = { racingLine: LineChoice; lineSpec: LineSpec | null };
+export const NO_LINE: LineRef = { racingLine: 0, lineSpec: null };
+
+type Sample = { x: number; z: number; nx: number; nz: number };
+type Relaxed = { samples: Sample[]; offsets: Float64Array; bound: number; choice: Exclude<LineChoice, 0> };
+const relaxedCache = new WeakMap<FastTrack, Map<number, Relaxed>>();
+
 /** Smooth F1 apex-to-apex racing line with physical cornering speed and late-braking bounds. */
 export class RacingLine {
-  private readonly samples: { x: number; z: number; nx: number; nz: number }[];
+  private readonly samples: Sample[];
   private readonly offsets: Float64Array;
   private readonly limits: Float64Array;
+  private readonly gaps: Float64Array;
 
-  constructor(track: FastTrack, choice: Exclude<LineChoice, 0>) {
+  private readonly track: FastTrack;
+
+  constructor(track: FastTrack, choice: Exclude<LineChoice, 0>, spec: LineSpec | null = null) {
+    this.track = track;
+    const relaxed = RacingLine.relax(track, choice);
+    this.samples = relaxed.samples;
+    const count = this.samples.length;
+    const offsets = Float64Array.from(relaxed.offsets);
+    if (spec) {
+      const knots = spec.deltas;
+      for (let i = 0; i < count; i++) {
+        const t = (i / count) * knots.length;
+        const k = Math.floor(t);
+        const f = t - k;
+        const smooth = f * f * (3 - 2 * f);
+        const delta = knots[k % knots.length] * (1 - smooth) + knots[(k + 1) % knots.length] * smooth;
+        offsets[i] = Math.max(-relaxed.bound, Math.min(relaxed.bound, offsets[i] + delta));
+      }
+    }
+    this.offsets = offsets;
+    this.limits = new Float64Array(count);
+    this.gaps = new Float64Array(count);
+    this.solveSpeeds(choice);
+  }
+
+  /** Pull toward the shortest-curvature chord across cross-sections, cached per track and preset. */
+  private static relax(track: FastTrack, choice: Exclude<LineChoice, 0>): Relaxed {
+    let byChoice = relaxedCache.get(track);
+    if (!byChoice) relaxedCache.set(track, (byChoice = new Map()));
+    const hit = byChoice.get(choice);
+    if (hit) return hit;
+
     const length = track.totalLength;
     const count = Math.max(120, Math.min(256, Math.round(length / 2.6)));
     const source = track.samples;
     let segment = 0;
-    this.samples = Array.from({ length: count }, (_, i) => {
+    const samples: Sample[] = Array.from({ length: count }, (_, i) => {
       const distance = (i * length) / count;
       while (segment + 1 < source.length && source[segment + 1].distance < distance) segment++;
       const a = source[segment];
@@ -35,15 +80,14 @@ export class RacingLine {
     const margin = choice === 1 ? Math.max(1.55, legalHalf * 0.22) : choice === 2 ? 1.12 : 0.86;
     const bound = Math.max(0, legalHalf - margin);
 
-    // Pull toward shortest-curvature chord across cross-sections with light relaxation to eliminate kinks.
     const passes = 220;
     for (let pass = 0; pass < passes; pass++) {
       for (let i = 0; i < count; i++) {
         const prev = (i + count - 1) % count;
         const next = (i + 1) % count;
-        const a = this.samples[prev];
-        const b = this.samples[i];
-        const c = this.samples[next];
+        const a = samples[prev];
+        const b = samples[i];
+        const c = samples[next];
         const x = (a.x + a.nx * offsets[prev] + c.x + c.nx * offsets[next]) * 0.5;
         const z = (a.z + a.nz * offsets[prev] + c.z + c.nz * offsets[next]) * 0.5;
         const target = (x - b.x) * b.nx + (z - b.z) * b.nz;
@@ -51,9 +95,16 @@ export class RacingLine {
         offsets[i] = Math.max(-bound, Math.min(bound, blended));
       }
     }
-    this.offsets = offsets;
-    this.limits = new Float64Array(count);
-    const positions = this.samples.map(({ x, z, nx, nz }, i) => ({ x: x + nx * offsets[i], z: z + nz * offsets[i] }));
+    const relaxed = { samples, offsets, bound, choice };
+    byChoice.set(choice, relaxed);
+    return relaxed;
+  }
+
+  /** Corner-speed limits from curvature vs. steering grip, then a backward braking envelope. */
+  private solveSpeeds(choice: Exclude<LineChoice, 0>) {
+    const { samples, offsets, limits, gaps, track } = this;
+    const count = samples.length;
+    const positions = samples.map(({ x, z, nx, nz }, i) => ({ x: x + nx * offsets[i], z: z + nz * offsets[i] }));
     // Use near-full steering grip (94% on aggressive lines) so the AI carries true F1 cornering pace.
     const usableSteer = choice === 3 ? 0.94 : choice === 2 ? 0.90 : 0.82;
     for (let i = 0; i < count; i++) {
@@ -69,14 +120,15 @@ export class RacingLine {
       // Solve curvature * speed <= available yaw rate in FastTrainer.integrate.
       const slope = curvature - (usableSteer * DRIVE.rotSpeed * DRIVE.steerSpeed) / DRIVE.maxSpeed;
       const limit = (usableSteer * DRIVE.rotSpeed * DRIVE.steerBase) / Math.max(0.001, slope);
-      this.limits[i] = Math.max(7.2, Math.min(DRIVE.maxSpeed, limit));
+      limits[i] = Math.max(7.2, Math.min(DRIVE.maxSpeed, limit));
+      gaps[i] = Math.hypot(outX, outZ);
     }
     // Backward braking envelope using real car braking capacity (~23 m/s^2 + road grade).
     const baseDecel = choice === 3 ? 24.0 : choice === 2 ? 21.5 : 17.0;
     for (let i = count * 2 - 1; i >= 0; i--) {
       const index = i % count;
       const next = (index + 1) % count;
-      const gap = Math.hypot(positions[next].x - positions[index].x, positions[next].z - positions[index].z);
+      const gap = gaps[index];
       let slopeAccel = 0;
       if (track.elevation) {
         const h0 = heightAt(index / count, track.elevation);
@@ -85,8 +137,30 @@ export class RacingLine {
       }
       // Uphill helps slow down (-slopeAccel > 0); downhill reduces braking (-slopeAccel < 0).
       const decel = Math.max(12, baseDecel - slopeAccel);
-      this.limits[index] = Math.min(this.limits[index], Math.sqrt(this.limits[next] ** 2 + 2 * decel * gap));
+      limits[index] = Math.min(limits[index], Math.sqrt(limits[next] ** 2 + 2 * decel * gap));
     }
+  }
+
+  /**
+   * Analytic lap-time estimate (seconds): the speed envelope also bounded by forward acceleration.
+   * Cheap enough to score thousands of candidate lines without running the car.
+   */
+  estimatedLapTime(): number {
+    const { limits, gaps } = this;
+    const count = limits.length;
+    const speeds = Float64Array.from(limits);
+    const accel = DRIVE.accel * 0.62;
+    for (let i = 0; i < count * 2; i++) {
+      const index = i % count;
+      const next = (index + 1) % count;
+      speeds[next] = Math.min(speeds[next], Math.sqrt(speeds[index] ** 2 + 2 * accel * gaps[index]));
+    }
+    let time = 0;
+    for (let i = 0; i < count; i++) {
+      const next = (i + 1) % count;
+      time += gaps[i] / Math.max(1, (speeds[i] + speeds[next]) * 0.5);
+    }
+    return time;
   }
 
   sample(progress: number) {
