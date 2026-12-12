@@ -25,6 +25,19 @@ function catmull(p0: number, p1: number, p2: number, p3: number, t: number): num
   );
 }
 
+/** Return the third barycentric weight when the point lies inside the triangle. */
+function triangleWeight(x: number, z: number, ax: number, az: number, bx: number, bz: number, cx: number, cz: number) {
+  const abX = bx - ax;
+  const abZ = bz - az;
+  const acX = cx - ax;
+  const acZ = cz - az;
+  const det = abX * acZ - abZ * acX;
+  if (Math.abs(det) < 1e-8) return null;
+  const u = ((x - ax) * acZ - (z - az) * acX) / det;
+  const v = (abX * (z - az) - abZ * (x - ax)) / det;
+  return u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6 ? v : null;
+}
+
 /** Lightweight track geometry for fast headless / in-game AI evaluation. */
 export class FastTrack {
   controlPoints: ControlPoint[];
@@ -40,6 +53,7 @@ export class FastTrack {
   private snx = new Float64Array(0);
   private snz = new Float64Array(0);
   private sdist = new Float64Array(0);
+  private sampleProgress = new Float64Array(0);
   private grid = new Map<number, Int32Array>();
   private cell = 8;
 
@@ -116,6 +130,7 @@ export class FastTrack {
       dist += Math.hypot(next.x - curr.x, next.z - curr.z);
     }
     this.totalLength = dist;
+    this.sampleProgress = this.sdist.map((distance) => distance / Math.max(dist, 1));
   }
 
   private cellKey(cx: number, cz: number): number {
@@ -142,21 +157,20 @@ export class FastTrack {
   private projectIndex(x: number, z: number, preferProgress?: number): number {
     let best = 0;
     let bestScore = Infinity;
-    const total = Math.max(this.totalLength, 1);
     const n = this.sx.length;
     const sx = this.sx;
     const sz = this.sz;
-    const sdist = this.sdist;
+    const progress = this.sampleProgress;
 
     if (preferProgress != null && n > 8) {
       const wrappedP = ((preferProgress % 1) + 1) % 1;
       const center = Math.floor(wrappedP * n) % n;
       const radius = Math.max(14, Math.floor(n * 0.1));
+      let i = (center - radius + n) % n;
       for (let k = -radius; k <= radius; k++) {
-        const i = (center + k + n * 4) % n;
         const dx = sx[i] - x;
         const dz = sz[i] - z;
-        const p = sdist[i] / total;
+        const p = progress[i];
         let dp = Math.abs(p - preferProgress);
         if (dp > 0.5) dp = 1 - dp;
         const d = dx * dx + dz * dz + dp * dp * 400;
@@ -164,6 +178,7 @@ export class FastTrack {
           bestScore = d;
           best = i;
         }
+        if (++i === n) i = 0;
       }
       // If close to the local ribbon, return without touching the spatial grid
       if (bestScore <= this.width * this.width * 1.1) {
@@ -185,7 +200,7 @@ export class FastTrack {
           const dz = sz[i] - z;
           let d = dx * dx + dz * dz;
           if (preferProgress != null) {
-            const p = sdist[i] / total;
+            const p = progress[i];
             let dp = Math.abs(p - preferProgress);
             if (dp > 0.5) dp = 1 - dp;
             d += dp * dp * 400;
@@ -204,7 +219,7 @@ export class FastTrack {
         const dz = sz[i] - z;
         let d = dx * dx + dz * dz;
         if (preferProgress != null) {
-          const p = sdist[i] / total;
+          const p = progress[i];
           let dp = Math.abs(p - preferProgress);
           if (dp > 0.5) dp = 1 - dp;
           d += dp * dp * 400;
@@ -274,14 +289,54 @@ export class FastTrack {
     return heightAt(this.surfaceAt(x, z, preferProgress).progress, this.elevation);
   }
 
+  /** Height on the same triangles as the rendered road, even at the inside of a bend. */
+  roadHeight(x: number, z: number, progress: number): number {
+    if (!this.elevation) return 0;
+    const center = this.projectIndex(x, z, progress);
+    const n = this.samples.length;
+    const half = this.width * 0.5;
+    let height: number | null = null;
+    let bestGap = Infinity;
+    for (let offset = -3; offset <= 3; offset++) {
+      const i = (center + offset + n) % n;
+      const next = (i + 1) % n;
+      const leftX = this.sx[i] + this.snx[i] * half;
+      const leftZ = this.sz[i] + this.snz[i] * half;
+      const rightX = this.sx[i] - this.snx[i] * half;
+      const rightZ = this.sz[i] - this.snz[i] * half;
+      const nextLeftX = this.sx[next] + this.snx[next] * half;
+      const nextLeftZ = this.sz[next] + this.snz[next] * half;
+      const nextRightX = this.sx[next] - this.snx[next] * half;
+      const nextRightZ = this.sz[next] - this.snz[next] * half;
+      const towardNext = triangleWeight(x, z, leftX, leftZ, rightX, rightZ, nextLeftX, nextLeftZ);
+      const towardStart = towardNext === null
+        ? triangleWeight(x, z, nextRightX, nextRightZ, nextLeftX, nextLeftZ, rightX, rightZ)
+        : null;
+      const fraction = towardNext ?? (towardStart === null ? null : 1 - towardStart);
+      if (fraction === null) continue;
+      const start = this.sampleProgress[i];
+      const end = next === 0 ? 1 : this.sampleProgress[next];
+      const gap = Math.abs(start + (end - start) * fraction - progress);
+      const wrappedGap = Math.min(gap, 1 - gap);
+      if (wrappedGap >= bestGap) continue;
+      bestGap = wrappedGap;
+      const y1 = heightAt(start, this.elevation);
+      const y2 = heightAt(end, this.elevation);
+      height = y1 + (y2 - y1) * fraction;
+    }
+    return height ?? this.surfaceHeight(x, z, progress);
+  }
+
   /** Highest surface that can occlude a camera over the road or either shoulder. */
   cameraFloor(x: number, z: number, preferProgress: number): number {
     const local = this.surfaceAt(x, z, preferProgress);
     const nearest = this.surfaceAt(x, z);
-    const shoulder = this.width * 0.5 + DRIVE.wallDepth + 0.55;
+    const half = this.width * 0.5;
+    const shoulder = half + DRIVE.wallDepth + 0.55;
     const floor = (surface: typeof local) => {
       const edge = Math.max(0, Math.min(1, (shoulder + 2.8 - surface.distance) / 2.8));
-      return edge * (heightAt(surface.progress, this.elevation) + 0.95);
+      const wall = Math.max(0, Math.min(1, (surface.distance - half + 0.6) / 0.6));
+      return edge * edge * (3 - 2 * edge) * (heightAt(surface.progress, this.elevation) + 0.05 + 0.9 * wall);
     };
     return Math.max(0, floor(local), floor(nearest));
   }

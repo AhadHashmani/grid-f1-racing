@@ -20,7 +20,6 @@ export const DEFAULT_CONTROL_POINTS: ControlPoint[] = [
 /** Wider asphalt for grand-prix scale circuits. */
 export const TRACK_WIDTH = 18;
 /** Denser samples = smoother continuous walls on large layouts. */
-export const TRACK_SAMPLES = 320;
 
 /**
  * Build a real closed racing loop: points in angular order with smooth

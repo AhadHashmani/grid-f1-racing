@@ -3,7 +3,7 @@ import { SensorRays } from "../ai/SensorRays";
 import { Trainer } from "../ai/Trainer";
 import { ChaseCamera } from "../camera/ChaseCamera";
 import { Car } from "../car/Car";
-import { roadPose } from "../car/RoadPose";
+import { roadPose, settleRoadPose } from "../car/RoadPose";
 import { CrashSparks } from "../fx/CrashSparks";
 import type { EffekseerImpact } from "../fx/EffekseerImpact";
 import type { JoltDebris } from "../fx/JoltDebris";
@@ -86,7 +86,7 @@ export class Game {
   private watchLap: PolicyLap | null = null;
   private watchAccumulator = 0;
   private autoRace = true;
-  private autoRaceIn: number | null = null;
+  private autoRaceAt: number | null = null;
   private trainingAccumulator = 0;
   private shownTrainingCrashes = 0;
   private trainingBursts = 0;
@@ -494,12 +494,12 @@ export class Game {
         break;
       case "auto-race":
         this.autoRace = !this.autoRace;
-        this.autoRaceIn = this.autoRace && this.trainer.fast?.observationDone ? 12 : null;
-        this.hud.setAutoRace(this.autoRace, this.autoRaceIn);
+        this.autoRaceAt = this.autoRace && this.trainer.fast?.observationDone ? performance.now() + 12000 : null;
+        this.hud.setAutoRace(this.autoRace, this.autoRaceAt === null ? null : 12);
         break;
       case "hold-report":
-        if (this.autoRaceIn !== null) {
-          this.autoRaceIn = null;
+        if (this.autoRaceAt !== null) {
+          this.autoRaceAt = null;
           this.hud.setAutoRace(this.autoRace, null);
         }
         break;
@@ -557,11 +557,12 @@ export class Game {
   private surfacePose(x: number, z: number, yaw: number, progress: number) {
     const track = this.driveTrack;
     if (!track) return this.track.rideAtProgress(progress);
-    return roadPose(x, z, yaw, (px, pz) => track.surfaceHeight(px, pz, progress));
+    return roadPose(x, z, yaw, (px, pz) => track.roadHeight(px, pz, progress));
   }
 
-  private syncCarToTrack(car: Car) {
-    const { y, pitch } = this.surfacePose(car.position.x, car.position.z, car.yaw, car.lastProgress);
+  private syncCarToTrack(car: Car, dt: number) {
+    const target = this.surfacePose(car.position.x, car.position.z, car.yaw, car.lastProgress);
+    const { y, pitch } = settleRoadPose(car.groundY, car.pitch, target, dt);
     car.groundY = y;
     car.pitch = pitch;
     car.position.y = y;
@@ -612,7 +613,7 @@ export class Game {
     this.trainer.startForCurrentTrack(this.track.controlPoints, this.track.width, hash, forceFresh, this.track.elevation, true);
     this.refreshDriveTrack();
     this.mode = "train";
-    this.autoRaceIn = null;
+    this.autoRaceAt = null;
     this.trainingAccumulator = 0;
     this.shownTrainingCrashes = 0;
     this.trainingBursts = 0;
@@ -629,14 +630,14 @@ export class Game {
     this.chase.setStyle("swarm");
     this.chase.reset();
     this.hud.setFastLearn(this.trainer.fastLearn);
-    this.hud.setAutoRace(this.autoRace, this.autoRaceIn);
+    this.hud.setAutoRace(this.autoRace, null);
     this.refreshReadyState();
   }
 
   setMode(mode: GameMode) {
     this.finished = false;
     this.sessionTime = 0;
-    this.autoRaceIn = null;
+    this.autoRaceAt = null;
     this.hud.hideOverlay();
     this.editor.setEnabled(mode === "edit");
     this.input.clearTouch();
@@ -838,6 +839,7 @@ export class Game {
       car.pitch = ride.pitch;
       car.position.set(a.x, ride.y, a.z);
       car.yaw = a.yaw;
+      car.lastProgress = progress;
       car.speed = a.speed;
       car.alive = a.alive;
       car.setGhost(!a.alive);
@@ -914,10 +916,10 @@ export class Game {
   };
 
   private updateTraining(dt: number) {
-    if (this.autoRaceIn !== null) {
-      this.autoRaceIn -= dt;
-      if (this.autoRaceIn <= 0) this.setMode("race");
-      else this.hud.setAutoRace(this.autoRace, this.autoRaceIn);
+    if (this.autoRaceAt !== null) {
+      const remaining = (this.autoRaceAt - performance.now()) / 1000;
+      if (remaining <= 0) this.setMode("race");
+      else this.hud.setAutoRace(this.autoRace, remaining);
     }
     if (this.mode !== "train" || this.finished) return;
     const fast = this.trainer.fast;
@@ -959,8 +961,8 @@ export class Game {
       this.finished = true;
       this.refreshReadyState();
       this.hud.showTrainingReport(fast);
-      this.autoRaceIn = this.autoRace ? 12 : null;
-      this.hud.setAutoRace(this.autoRace, this.autoRaceIn);
+      this.autoRaceAt = this.autoRace ? performance.now() + 12000 : null;
+      this.hud.setAutoRace(this.autoRace, this.autoRaceAt === null ? null : 12);
     }
   }
 
@@ -1017,7 +1019,7 @@ export class Game {
     car.lapCount = state.laps;
     car.lastProgress = THREE.MathUtils.euclideanModulo(previous.progress + progressDelta * alpha, 1);
     car.updateWheels(dt, state.lastSteer);
-    this.syncCarToTrack(car);
+    this.syncCarToTrack(car, dt);
   }
 
   private updateRace(dt: number) {

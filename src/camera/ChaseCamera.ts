@@ -105,17 +105,21 @@ export class ChaseCamera {
     let clearance = car.position.y + this.chaseHeight;
     if (floorAt) {
       clearance = Math.max(clearance, floorAt(cameraX, cameraZ) + 1.7);
-      // Raise the camera above the hill along the sight line as well as under the lens.
-      for (const fraction of [0.25, 0.5, 0.75]) {
+      // Check the full boom, including short crests between the old quarter points.
+      // Keep the nearest sample far enough behind the car to leave the hull visible.
+      const intervals = Math.ceil(this.chaseDistance / 0.75);
+      for (let i = 2; i < intervals; i++) {
+        const fraction = i / intervals;
         const floor = floorAt(car.position.x - x * this.chaseDistance * fraction,
           car.position.z - z * this.chaseDistance * fraction);
-        clearance = Math.max(clearance, targetY + (floor + 0.15 - targetY) / fraction);
+        clearance = Math.max(clearance, targetY + (floor + 0.18 - targetY) / fraction);
       }
     }
     this.floorHeight = Math.max(clearance, THREE.MathUtils.lerp(this.floorHeight, clearance,
       this.initialized ? 1 - Math.exp(-4.5 * dt) : 1));
     this.initialized = true;
-    this.camera.position.set(cameraX, this.floorHeight + Math.sin(this.shake * 28) * this.shake * 0.12, cameraZ);
+    const bump = Math.sin(this.shake * 28) * this.shake * 0.12;
+    this.camera.position.set(cameraX, Math.max(clearance, this.floorHeight + bump), cameraZ);
     this.camera.lookAt(car.position.x + x * 4, car.position.y + this.chaseAim, car.position.z + z * 4);
   }
 

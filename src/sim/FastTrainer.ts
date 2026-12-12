@@ -100,6 +100,7 @@ export class FastTrainer {
   private paceSearchDone = false;
   private incumbent: FastBrain | null = null;
   private preciseChampionTime = Infinity;
+  private readonly paceByLine = new Map<LineChoice, { brain: FastBrain; time: number }>();
   readonly paceResults: { line: LineChoice; time: number | null; personalBest: boolean; sectors: number[] }[] = [];
   paceTrials = 0;
   paceCleanTrials = 0;
@@ -275,6 +276,7 @@ export class FastTrainer {
     this.incumbent = null;
     this.preciseChampionTime = Infinity;
     this.paceResults.length = 0;
+    this.paceByLine.clear();
     this.paceTrials = 0;
     this.paceCleanTrials = 0;
     this.paceBaseline = null;
@@ -844,6 +846,27 @@ export class FastTrainer {
     for (const [throttle, brake, steer] of refinements) {
       yield* this.timePaceCandidate(this.adjustPace(this.champion!, throttle, brake, steer));
     }
+
+    // Tune each leading line independently. An untuned line can lose a trial
+    // and still be quicker once its corner entry and steering gains fit this circuit.
+    const contenders = [...this.paceByLine.entries()].sort((a, b) => a[1].time - b[1].time).slice(0, 3);
+    const adjustments = [
+      [0.34, -0.12, 1.08], [0.20, -0.08, 0.90],
+      [-0.16, 0.06, 1.12], [0.38, -0.05, 1.02],
+    ] as const;
+    for (const [line] of contenders) {
+      for (const [throttle, brake, steer] of adjustments) {
+        const { brain, time } = this.paceByLine.get(line)!;
+        yield* this.timePaceCandidate(this.adjustPace(brain, throttle, brake, steer), time);
+      }
+    }
+
+    // Steering trim can move the same line closer to the apex without raising the speed cap.
+    for (const trim of [-0.035, 0.035, -0.018, 0.018]) {
+      const candidate = this.adjustPace(this.champion!, 0.16, -0.05, 1);
+      candidate.b2[1] += trim;
+      yield* this.timePaceCandidate(candidate, this.preciseChampionTime);
+    }
   }
 
   private adjustPace(brain: FastBrain, throttle: number, brake: number, steer: number) {
@@ -855,15 +878,20 @@ export class FastTrainer {
     return tuned;
   }
 
-  private *timePaceCandidate(brain: FastBrain) {
+  private *timePaceCandidate(brain: FastBrain, improvementTarget = Infinity) {
     const lap = this.startPolicyLap(brain);
-    while (!lap.done) {
+    while (!lap.done && lap.state.framesAlive * POLICY_STEP_SECONDS < improvementTarget) {
       lap.step();
       yield;
     }
     const time = lap.state.wallContacts === 0 ? lap.crossingTime : null;
     this.paceTrials++;
-    if (time !== null) this.paceCleanTrials++;
+    if (time !== null) {
+      this.paceCleanTrials++;
+      if (time < (this.paceByLine.get(brain.racingLine)?.time ?? Infinity)) {
+        this.paceByLine.set(brain.racingLine, { brain, time });
+      }
+    }
     this.paceResults.push({ line: brain.racingLine, time, personalBest: time !== null && time < this.preciseChampionTime,
       sectors: lap.state.sectorTimes.map((time, i, splits) => time - (splits[i - 1] ?? 0)) });
     this.considerLap(lap, null);

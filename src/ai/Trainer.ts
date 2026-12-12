@@ -6,7 +6,8 @@ import type { ElevationProfile } from "../track/elevation";
 import type { ControlPoint } from "../track/Track";
 
 // A lap qualified under the prior physics must earn a new checkpoint on this build.
-const SAVE_KEY = "grid-f1-policy-v2";
+const SAVE_KEY = "grid-f1-policy-v3";
+const PREVIOUS_SAVE_KEY = "grid-f1-policy-v2";
 
 type ChampionSave = {
   brain: ReturnType<FastBrain["toJSON"]>;
@@ -53,7 +54,10 @@ export class Trainer {
     this.fast = fast;
     if (saved && (this.bestLapTime === null || saved.lapTime <= this.bestLapTime)) this.restore(saved);
     if (observe) {
-      fast.startObservation(this.champion);
+      // Previous builds can seed the search, but must earn a clean lap again.
+      const previous = this.peekSave(`${PREVIOUS_SAVE_KEY}:${this.trackHash}`);
+      const incumbent = this.champion ?? (previous ? FastBrain.fromJSON(previous.brain) : null);
+      fast.startObservation(incumbent);
       this.generation = 1;
       this.bestScore = 0;
       return;
@@ -75,10 +79,10 @@ export class Trainer {
     return `${SAVE_KEY}:${this.trackHash}`;
   }
 
-  private peekSave(): ChampionSave | null {
+  private peekSave(key = this.saveKey): ChampionSave | null {
     if (!this.trackHash) return null;
     try {
-      const raw = localStorage.getItem(this.saveKey);
+      const raw = localStorage.getItem(key);
       const saved = raw ? JSON.parse(raw) as ChampionSave : null;
       if (!saved || !Number.isInteger(saved.generation) || saved.generation < 1 ||
           !Number.isFinite(saved.bestScore) || !Number.isFinite(saved.lapTime) || saved.lapTime <= 0) return null;

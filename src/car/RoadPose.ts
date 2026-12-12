@@ -8,3 +8,12 @@ export function roadPose(x: number, z: number, yaw: number, sampleHeight: (x: nu
   const yr = sampleHeight(x - dx * rear, z - dz * rear);
   return { y: (yf * rear + yr * front) / (front + rear), pitch: Math.atan2(yf - yr, front + rear) };
 }
+
+/** Damp short changes in axle height the way a sprung chassis does. */
+export function settleRoadPose(previousY: number, previousPitch: number, target: { y: number; pitch: number }, dt: number) {
+  const follow = dt > 0 ? 1 - Math.exp(-22 * dt) : 1;
+  return {
+    y: previousY + (target.y - previousY) * follow,
+    pitch: previousPitch + (target.pitch - previousPitch) * follow,
+  };
+}

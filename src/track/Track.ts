@@ -1,6 +1,7 @@
+import { FastTrack } from "../sim/FastTrack";
 import * as THREE from "three";
 import { DRIVE, driveHalf, wallFace } from "../sim/driveParams";
-import { DEFAULT_CONTROL_POINTS, TRACK_SAMPLES, TRACK_WIDTH } from "./defaultTrack";
+import { DEFAULT_CONTROL_POINTS, TRACK_WIDTH } from "./defaultTrack";
 import {
   fitElevationToLength,
   gradeAt,
@@ -193,61 +194,15 @@ export class Track {
     });
   }
 
-  private catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
-    const t2 = t * t;
-    const t3 = t2 * t;
-    return (
-      0.5 *
-      (2 * p1 +
-        (-p0 + p2) * t +
-        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-        (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
-    );
-  }
-
-  private pointAt(i: number, t: number): THREE.Vector3 {
-    const n = this.controlPoints.length;
-    const p0 = this.controlPoints[(i - 1 + n) % n];
-    const p1 = this.controlPoints[i % n];
-    const p2 = this.controlPoints[(i + 1) % n];
-    const p3 = this.controlPoints[(i + 2) % n];
-    return new THREE.Vector3(
-      this.catmullRom(p0.x, p1.x, p2.x, p3.x, t),
-      0,
-      this.catmullRom(p0.z, p1.z, p2.z, p3.z, t),
-    );
-  }
-
   private buildSamples() {
-    const raw: THREE.Vector3[] = [];
-    const n = this.controlPoints.length;
-    const stepsPerSeg = Math.max(8, Math.floor(TRACK_SAMPLES / n));
-
-    for (let i = 0; i < n; i++) {
-      for (let s = 0; s < stepsPerSeg; s++) {
-        raw.push(this.pointAt(i, s / stepsPerSeg));
-      }
-    }
-
-    this.samples = [];
-    this.totalLength = 0;
-    let dist = 0;
-
-    for (let i = 0; i < raw.length; i++) {
-      const curr = raw[i];
-      const next = raw[(i + 1) % raw.length];
-      const prev = raw[(i - 1 + raw.length) % raw.length];
-      const tangent = next.clone().sub(prev).normalize();
-      const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-      this.samples.push({
-        position: curr.clone(),
-        tangent,
-        normal,
-        distance: dist,
-      });
-      dist += curr.distanceTo(next);
-    }
-    this.totalLength = dist;
+    const road = new FastTrack(this.controlPoints, this.width);
+    this.totalLength = road.totalLength;
+    this.samples = road.samples.map(({ x, z, tx, tz, nx, nz, distance }) => ({
+      position: new THREE.Vector3(x, 0, z),
+      tangent: new THREE.Vector3(tx, 0, tz),
+      normal: new THREE.Vector3(nx, 0, nz),
+      distance,
+    }));
   }
 
   private buildMeshes() {

@@ -3,7 +3,7 @@ import test from "node:test";
 import { ChaseCamera } from "../src/camera/ChaseCamera.ts";
 import Jolt from "jolt-physics";
 import { JoltDebris } from "../src/fx/JoltDebris.ts";
-import { roadPose } from "../src/car/RoadPose.ts";
+import { roadPose, settleRoadPose } from "../src/car/RoadPose.ts";
 import { Car } from "../src/car/Car.ts";
 import { Race, decideRace } from "../src/sim/Race.ts";
 import { Trainer } from "../src/ai/Trainer.ts";
@@ -319,3 +319,54 @@ function seededRandom(seed) {
     return seed / 2 ** 32;
   };
 }
+
+test("chase clears a narrow crest between the old quarter-point samples", () => {
+  const camera = new ChaseCamera(1.8);
+  const car = new Car();
+  const crest = (x, z) => Math.abs(z + 3.1) < 0.42 ? 2.8 : 0;
+  camera.update(car, 1 / 60, crest);
+  const lens = camera.camera.position;
+  const heightOverCrest = 1.1 + (lens.y - 1.1) * 3.1 / -lens.z;
+  assert.ok(heightOverCrest > 2.8);
+});
+
+test("chase follows the car through the hills on every preset circuit", () => {
+  for (const circuit of CURATED_CIRCUITS) {
+    const flat = new FastTrack(circuit.points, TRACK_WIDTH);
+    const road = new FastTrack(circuit.points, TRACK_WIDTH,
+      fitElevationToLength(elevationForCircuit(circuit.id), flat.totalLength));
+    for (const aspect of [0.55, 1.8]) {
+      const camera = new ChaseCamera(aspect);
+      const car = new Car();
+      car.speed = 24;
+      let previous = null;
+      for (const [i, start] of road.samples.entries()) {
+        const end = road.samples[(i + 1) % road.samples.length];
+        const segmentLength = Math.hypot(end.x - start.x, end.z - start.z);
+        const count = Math.ceil(segmentLength / 0.4);
+        for (let step = 0; step < count; step++) {
+          const f = step / count;
+          const progress = (start.distance + segmentLength * f) / road.totalLength;
+          const x = start.x + (end.x - start.x) * f;
+          const z = start.z + (end.z - start.z) * f;
+          car.yaw = Math.atan2(start.tx + (end.tx - start.tx) * f, start.tz + (end.tz - start.tz) * f);
+          const dt = segmentLength / count / car.speed;
+          const target = roadPose(x, z, car.yaw, (px, pz) => road.roadHeight(px, pz, progress));
+          const pose = settleRoadPose(car.position.y, car.pitch, target, previous ? dt : 0);
+          car.position.set(x, pose.y, z);
+          car.pitch = pose.pitch;
+          const floor = (px, pz) => road.cameraFloor(px, pz, progress);
+          camera.update(car, dt, floor);
+          const lens = camera.camera.position;
+          assert.ok(lens.y >= floor(lens.x, lens.z) + 1.69, circuit.name);
+          assert.ok(Math.abs((lens.x - x) * Math.cos(car.yaw) - (lens.z - z) * Math.sin(car.yaw)) < 1e-7, circuit.name);
+          if (previous) {
+            assert.ok(Math.abs(pose.y - previous.body) < 0.3, `${circuit.name} body height jumps at ${progress}: ${previous.body} to ${pose.y}`);
+            assert.ok(Math.abs(lens.y - previous.lens) < 0.85, `${circuit.name} camera height jumps at ${progress}: ${previous.lens} to ${lens.y}`);
+          }
+          previous = { body: pose.y, lens: lens.y };
+        }
+      }
+    }
+  }
+});
