@@ -160,7 +160,44 @@ test("practice keeps a wall correction through a retry before accepting a clean 
   assert.ok(recovering, "a real crash was learned from and retried");
   assert.equal(trainer.agents[recovering.id - 1].brain, saved[recovering.id - 1]);
   assert.equal(session.crashCount, session.drivers.reduce((sum, driver) => sum + driver.crashes, 0));
-  assert.equal(complete(trainer.startPolicyLap(trainer.champion)), trainer.championLapTime);
+  const fastest = trainer.startPolicyLap(trainer.champion);
+  assert.equal(complete(fastest), trainer.championLapTime);
+  assert.equal(fastest.state.wallContacts, 0);
+  assert.ok(trainer.paceTrials >= 16 && trainer.paceCleanTrials > 0);
+  assert.ok(fastest.crossingTime < trainer.paceBaseline - 1, "timed Monza model improves by at least one second");
+  assert.ok(trainer.champion.racingLine > 0, "the replay includes the selected racing line");
+  const reloaded = FastBrain.fromJSON(JSON.parse(JSON.stringify(trainer.champion.toJSON())));
+  assert.deepEqual(reloaded.toJSON(), trainer.champion.toJSON());
+  assert.equal(complete(new FastTrainer(track).startPolicyLap(reloaded)), trainer.championLapTime);
+
+  const oldTrainer = new FastTrainer(track);
+  assert.ok(oldTrainer.trainUntilLap(4).success);
+  const previousBot = oldTrainer.startPolicyLap(oldTrainer.champion, -1.6);
+  const race = new Race(track, reloaded, () => {
+    const authority = steerAuthority(previousBot.state.speed);
+    previousBot.step();
+    const { lastThrottle, lastSteer, lastBrake } = previousBot.state;
+    return { throttle: lastThrottle, steer: lastSteer / authority, brake: lastBrake };
+  });
+  assert.equal(race.player.state.speed, race.rival.state.speed, "both cars start at the same speed");
+  assert.equal(race.player.state.progress, race.rival.state.progress, "both cars start on the same line across the track");
+  while (!race.result) race.step();
+  assert.equal(race.result, "rival", "the new clean policy beats the old policy in the player’s car");
+  assert.equal(race.rival.crossingTime, fastest.crossingTime);
+
+  // Play back the champion’s exact controls through the manual entry point from the same pose.
+  const original = trainer.startPolicyLap(reloaded);
+  const manual = trainer.startManualLap(() => {
+    const authority = steerAuthority(original.state.speed);
+    original.step();
+    const { lastThrottle, lastSteer, lastBrake } = original.state;
+    return { throttle: lastThrottle, steer: lastSteer / authority, brake: lastBrake };
+  }, 0);
+  complete(manual);
+  assert.equal(manual.crossingTime, original.crossingTime);
+  assert.deepEqual([manual.state.x, manual.state.z, manual.state.speed],
+    [original.state.x, original.state.z, original.state.speed]);
+  t.diagnostic(`Monza crossing ${trainer.paceBaseline.toFixed(2)} s before timed search, ${fastest.crossingTime.toFixed(2)} s after`);
 });
 
 test("race results use the crossing order, including finishes in the same tick", () => {

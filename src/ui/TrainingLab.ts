@@ -34,7 +34,7 @@ export class TrainingLab {
           <dl class="lab-metrics">
             <div><dt>Practice laps</dt><dd id="lab-practice">0</dd></div>
             <div><dt>Coach examples</dt><dd id="lab-examples">0</dd></div>
-            <div><dt>Clean-lap tries</dt><dd id="lab-attempts">0</dd></div>
+            <div><dt>Timed trials</dt><dd id="lab-attempts">0</dd></div>
             <div><dt>Coach error</dt><dd id="lab-error" title="Average difference between network commands and the coach’s inputs.">—</dd></div>
           </dl>
           <div class="lab-focus">
@@ -77,11 +77,12 @@ export class TrainingLab {
     const driver = session?.drivers[index];
     this.status.textContent = trainer.observationDone ? "Qualified"
       : session && session.elapsed < 3 ? "First look · learners drive from fresh weights"
+      : trainer.chasingBestTime ? "Timing different lines and braking points"
       : trainer.learningPhase === "swarm" && session ? "Practice · weights update as the cars drive"
       : phases[trainer.learningPhase];
     const metrics = [String(session?.cleanLaps ?? 0),
       (trainer.imitationSamples + (session?.drivers.reduce((total, car) => total + car.updates, 0) ?? 0)).toLocaleString(),
-      String(trainer.qualificationAttempts), trainer.trainingError?.toFixed(3) ?? "—"];
+      String(trainer.qualificationAttempts + trainer.paceTrials), trainer.trainingError?.toFixed(3) ?? "—"];
     this.metrics.forEach((cell, i) => { if (cell.textContent !== metrics[i]) cell.textContent = metrics[i]; });
     const coach = !agent.alive ? "Returning to the grid" : agent.coach ? "Coach drives"
       : live.coachBlend > 0 ? `Coach blend ${Math.round(live.coachBlend * 100)}%` : "Network drives";

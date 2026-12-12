@@ -1,5 +1,6 @@
 import { FastBrain } from "./FastBrain";
 import { FastTrack } from "./FastTrack";
+import { RacingLine, type LineChoice } from "./RacingLine";
 import { TrainingSession } from "./TrainingSession";
 import { BRAIN_HIDDEN, DRIVE, senseInputSize, steerAuthority } from "./driveParams";
 
@@ -76,6 +77,7 @@ export class FastTrainer {
   championLapTime: number | null = null;
   /** Index of the current generation leader (highest score / progress). */
   leaderIndex = 0;
+  private readonly racingLines = new Map<LineChoice, RacingLine>();
   private readonly cornerSpeeds = new Float32Array(256);
   private out = new Float32Array(3);
   private input = new Float32Array(FAST_INPUTS);
@@ -93,6 +95,13 @@ export class FastTrainer {
   championDriver: number | null = null;
   private observedCandidate: number | null = null;
   private testedLearner = false;
+  private paceSearch: Generator<void> | null = null;
+  private paceSearchDone = false;
+  private incumbent: FastBrain | null = null;
+  private preciseChampionTime = Infinity;
+  paceTrials = 0;
+  paceCleanTrials = 0;
+  paceBaseline: number | null = null;
 
   constructor(track: FastTrack, population = 32, maxFrames = 2800) {
     this.track = track;
@@ -154,8 +163,9 @@ export class FastTrainer {
   }
 
   /** Start fresh track exposure while preserving each car’s weights through its own retries. */
-  startObservation() {
+  startObservation(incumbent: FastBrain | null = null) {
     this.startFresh();
+    this.incumbent = incumbent;
     this.agents = this.agents.map((agent, i) => {
       if (!agent.coach && i % 3 === 0) agent.brain.randomize(0.3);
       return this.spawn(agent.brain, (i % 5) - 2, i, agent.coach, -3);
@@ -164,11 +174,11 @@ export class FastTrainer {
   }
 
   get observationDone() {
-    return !!this.observation?.showcaseDone && !!this.champion && !this.validation;
+    return !!this.observation?.showcaseDone && !!this.champion && this.paceSearchDone && !this.validation;
   }
 
   private spawn(brain: FastBrain, lane: number, gridIndex = 0, coach = false, along = gridIndex % 4): AgentState {
-    const lap = this.createLapState(lane, along, 5 + (gridIndex % 3));
+    const lap = this.createLapState(lane, along, along === -3 ? 5 : 5 + (gridIndex % 3));
     return {
       ...lap, brain, coach,
       telemetry: {
@@ -257,10 +267,27 @@ export class FastTrainer {
     this.championDriver = null;
     this.observedCandidate = null;
     this.testedLearner = false;
+    this.paceSearch = null;
+    this.paceSearchDone = false;
+    this.incumbent = null;
+    this.preciseChampionTime = Infinity;
+    this.paceTrials = 0;
+    this.paceCleanTrials = 0;
+    this.paceBaseline = null;
     this.resetPopulation(true);
   }
 
-  private sense(a: Pick<LapState, "x" | "z" | "yaw" | "speed" | "progress">) {
+  private lineFor(choice: LineChoice) {
+    if (!choice) return undefined;
+    let line = this.racingLines.get(choice);
+    if (!line) {
+      line = new RacingLine(this.track, choice);
+      this.racingLines.set(choice, line);
+    }
+    return line;
+  }
+
+  private sense(a: Pick<LapState, "x" | "z" | "yaw" | "speed" | "progress">, choice: LineChoice = 0) {
     for (let i = 0; i < RAYS; i++) {
       const t = i / (RAYS - 1);
       const rel = DRIVE.raySpread / 2 - DRIVE.raySpread * t;
@@ -276,7 +303,9 @@ export class FastTrainer {
     }
     const proj = this.track.project(a.x, a.z, a.progress);
     this.input[RAYS] = Math.min(1, a.speed / DRIVE.maxSpeed);
-    this.input[RAYS + 1] = Math.max(-1, Math.min(1, proj.lateral / (this.track.width * 0.5)));
+    const line = this.lineFor(choice);
+    const reference = line?.sample(proj.progress);
+    this.input[RAYS + 1] = Math.max(-1, Math.min(1, (proj.lateral - (reference?.offset ?? 0)) / (this.track.width * 0.5)));
     this.input[RAYS + 2] = Math.sin(a.yaw) * proj.tx + Math.cos(a.yaw) * proj.tz;
     // Look-ahead curvature: how much the ribbon turns over the next ~12m
     const total = Math.max(this.track.totalLength, 1);
@@ -294,12 +323,13 @@ export class FastTrainer {
     const paceStart = Math.floor(paceIndex);
     const pace = this.cornerSpeeds[paceStart];
     const paceNext = this.cornerSpeeds[(paceStart + 1) % this.cornerSpeeds.length];
-    this.input[RAYS + 6] = (pace + (paceNext - pace) * (paceIndex - paceStart)) / DRIVE.maxSpeed;
+    this.input[RAYS + 6] = (reference?.speed ?? (pace + (paceNext - pace) * (paceIndex - paceStart))) / DRIVE.maxSpeed;
     const front = this.input[Math.floor(RAYS / 2)];
     const offset = Math.abs(this.input[RAYS + 1]);
     let look = 5 + a.speed * 0.25;
     if (front < 0.43 || offset > 0.45) look *= 0.7;
-    const target = this.track.sampleAtProgress(proj.progress + look / total);
+    const lookAhead = proj.progress + look / total;
+    const target = line?.sample(lookAhead) ?? this.track.sampleAtProgress(lookAhead);
     const headingError = Math.atan2(target.x - a.x, target.z - a.z) - a.yaw;
     this.input[RAYS + 5] = Math.max(-1, Math.min(1, Math.atan2(Math.sin(headingError), Math.cos(headingError))));
     return proj;
@@ -326,7 +356,7 @@ export class FastTrainer {
 
     if (a.coach) {
       // Teacher drives; NN imitates so a usable champion brain emerges
-      this.coachDrive(a, this.out, true);
+      this.coachDrive(a, this.out, !this.observation);
       const error = (Math.abs(telemetry.raw[0] - this.out[0]) +
         Math.abs(telemetry.raw[1] - this.out[1]) + Math.abs(telemetry.raw[2] - this.out[2])) / 3;
       this.trainingError = this.trainingError === null ? error : this.trainingError * 0.99 + error * 0.01;
@@ -350,7 +380,7 @@ export class FastTrainer {
       const frontSense = this.input[Math.floor(RAYS / 2)];
       const learningFromCoach = !this.observation || this.observation.elapsed >= 3;
       if (learningFromCoach && (latN > 0.22 || frontSense < 0.42 || this.observation && a.framesAlive % 4 === 0)) {
-        this.coachDrive(a, this.out, true);
+        this.coachDrive(a, this.out, !this.observation);
         const blend = latN > 0.22 || frontSense < 0.42
           ? Math.min(0.72, 0.28 + latN * 0.55 + (frontSense < 0.4 ? 0.15 : 0))
           : 0;
@@ -377,7 +407,7 @@ export class FastTrainer {
       steer *= 0.25;
     }
     // Cap steer by speed so slow cars can't doughnut (coaches skip when crawling out)
-    if (!(a.coach && a.speed < 3)) {
+    if (this.observation || !(a.coach && a.speed < 3)) {
       steer *= steerAuthority(a.speed);
     }
     this.integrate(a, dt, throttle, steer, brake, this.frame, a.brain);
@@ -388,7 +418,7 @@ export class FastTrainer {
   startPolicyLap(brain: FastBrain, lane = 0, recoverOnContact = false): PolicyLap {
     const state = this.spawn(brain.clone(), lane, 0, false, -3);
     return this.startTimedLap(state, () => {
-      this.sense(state);
+      this.sense(state, state.brain.racingLine);
       state.brain.think(this.input, this.out);
       return { throttle: this.out[0], steer: this.out[1], brake: this.out[2] };
     }, recoverOnContact);
@@ -459,7 +489,7 @@ export class FastTrainer {
     a.peakDeceleration = Math.max(a.peakDeceleration, (initialSpeed - a.speed) / dt);
 
     const front = this.input[Math.floor(RAYS / 2)];
-    if (training && front < DRIVE.frontSlow) {
+    if (training && !this.observation && front < DRIVE.frontSlow) {
       a.speed = Math.min(a.speed, DRIVE.frontMin + front * DRIVE.frontScale);
     }
 
@@ -661,6 +691,11 @@ export class FastTrainer {
 
     if (session.elapsed >= session.lapWindow * 0.38 && !this.validationAttemptedThisGen) this.startQualification();
     this.advanceValidation(8);
+    if (this.champion && !this.paceSearchDone && !this.paceSearch) {
+      this.paceBaseline = this.preciseChampionTime;
+      this.paceSearch = this.searchForPace();
+    }
+    this.advancePaceSearch(72);
     if (!this.testedLearner && !this.validation && !this.distillation) {
       const fastest = session.drivers.filter((driver) => !driver.coach && driver.bestTime !== null)
         .sort((a, b) => a.bestTime! - b.bestTime!)[0];
@@ -746,12 +781,83 @@ export class FastTrainer {
     } else {
       this.qualifyingEarly = false;
     }
-    if (time !== null && (this.championLapTime === null || time < this.championLapTime)) {
-      this.champion = run.state.brain;
-      this.championLapTime = time;
-      this.championDriver = this.observedCandidate;
-    }
+    this.considerLap(run, this.observedCandidate);
     this.observedCandidate = null;
+  }
+
+  get bestCrossingTime() {
+    return Number.isFinite(this.preciseChampionTime) ? this.preciseChampionTime : null;
+  }
+
+  get chasingBestTime() {
+    return !!this.paceSearch && !this.paceSearchDone;
+  }
+
+  private considerLap(run: PolicyLap, driver: number | null) {
+    if (run.crossingTime === null || run.lapTime === null || run.state.wallContacts > 0) return;
+    if (run.crossingTime >= this.preciseChampionTime) return;
+    this.preciseChampionTime = run.crossingTime;
+    this.champion = run.state.brain;
+    this.championLapTime = run.lapTime;
+    this.championDriver = driver;
+  }
+
+  private advancePaceSearch(budget: number) {
+    if (!this.paceSearch) return;
+    for (let i = 0; i < budget; i++) {
+      if (!this.paceSearch.next().done) continue;
+      this.paceSearch = null;
+      this.paceSearchDone = true;
+      return;
+    }
+  }
+
+  private *searchForPace(): Generator<void> {
+    const finalists: FastBrain[] = [];
+    if (this.incumbent) yield* this.timePaceCandidate(this.incumbent);
+    const plans: readonly [LineChoice, number][] = [[2, 2], [1, 1], [3, 2], [2, 0], [3, 0], [2, 1]];
+    for (const [line, pass] of plans) {
+      const brain = FastBrain.centerlineSeed(FAST_INPUTS);
+      brain.racingLine = line;
+      yield* this.distillPolicy(brain, line === 3 ? 7 : 8, pass, false);
+      yield* this.timePaceCandidate(brain);
+      // A promising line can need a different steering gain even if its first lap crashes.
+      if (line === 3 || line === 2 && pass === 2) finalists.push(brain);
+    }
+
+    for (const candidate of finalists) {
+      yield* this.timePaceCandidate(this.adjustPace(candidate, 0.65, -0.19, 0.99));
+      yield* this.timePaceCandidate(this.adjustPace(candidate, 0.32, -0.10, 1.12));
+    }
+
+    // Only keep changes that produce a quicker complete, collision-free replay.
+    const refinements = [
+      [0.52, -0.16, 1], [0.45, -0.21, 1.05], [0.32, -0.075, 0.95], [0.25, -0.12, 1.10],
+      [0.27, -0.08, 1], [0.42, -0.04, 1.025], [0.16, -0.21, 1], [0.18, 0, 0.95],
+    ] as const;
+    for (const [throttle, brake, steer] of refinements) {
+      yield* this.timePaceCandidate(this.adjustPace(this.champion!, throttle, brake, steer));
+    }
+  }
+
+  private adjustPace(brain: FastBrain, throttle: number, brake: number, steer: number) {
+    const tuned = brain.clone();
+    tuned.b2[0] += throttle;
+    tuned.b2[2] += brake;
+    for (let i = 1; i < tuned.w2.length; i += tuned.outSize) tuned.w2[i] *= steer;
+    tuned.b2[1] *= steer;
+    return tuned;
+  }
+
+  private *timePaceCandidate(brain: FastBrain) {
+    const lap = this.startPolicyLap(brain);
+    while (!lap.done) {
+      lap.step();
+      yield;
+    }
+    this.paceTrials++;
+    if (lap.crossingTime !== null && lap.state.wallContacts === 0) this.paceCleanTrials++;
+    this.considerLap(lap, null);
   }
 
   private finishGeneration() {
@@ -765,29 +871,48 @@ export class FastTrainer {
   }
 
   /** Yield between samples so the browser can split imitation across frames. */
-  private *distillPolicy(brain: FastBrain, epochs: number, pass = 0): Generator<void, FastBrain> {
+  private *distillPolicy(brain: FastBrain, epochs: number, pass = 0, showProgress = true): Generator<void, FastBrain> {
     const steps = 560;
-    this.distillationStart = this.imitationSamples;
-    this.distillationTarget = steps * epochs;
+    if (showProgress) {
+      this.distillationStart = this.imitationSamples;
+      this.distillationTarget = steps * epochs;
+    }
     for (let epoch = 0; epoch < epochs; epoch++) {
       for (let step = 0; step < steps; step++) {
         const progress = ((step * 33 + epoch * 37 + pass * 29) % steps) / steps;
         const latNoise = (((step * 3 + epoch * 5) % 13) - 6) * 0.5;
         const yawNoise = (((step * 2 + epoch) % 11) - 5) * 0.07;
         const s = this.track.sampleAtProgress(progress);
-        const x = s.x + s.nx * latNoise;
-        const z = s.z + s.nz * latNoise;
+        const line = this.lineFor(brain.racingLine)?.sample(progress);
+        const x = (line?.x ?? s.x) + s.nx * latNoise;
+        const z = (line?.z ?? s.z) + s.nz * latNoise;
         const yaw = Math.atan2(s.tx, s.tz) + yawNoise;
         const speed = 5 + ((step + epoch * 4) % 21);
         const pose = { x, z, yaw, speed, progress };
-        this.sense(pose);
-        this.coachDrive(pose, this.out, false);
+        this.sense(pose, brain.racingLine);
+        if (brain.racingLine) this.teachRacePace(this.out, pass);
+        else this.coachDrive(pose, this.out, false);
         brain.imitate(this.input, this.out[0], this.out[1], this.out[2], pass === 0 ? 0.10 : 0.065);
         this.imitationSamples += 1;
         yield;
       }
     }
     return brain;
+  }
+
+  private teachRacePace(out: Float32Array, pass: number) {
+    const lateral = this.input[RAYS + 1];
+    const bearing = this.input[RAYS + 5];
+    const speed = this.input[RAYS];
+    const front = this.input[Math.floor(RAYS / 2)];
+    const clearance = 1 - Math.max(0, 0.33 - front) * 0.8;
+    const exit = 1 - Math.max(0, Math.abs(bearing) - 0.24) * 0.9;
+    const margin = 0.035 * (pass % 3);
+    const pace = Math.max(0.27, Math.min(this.input[RAYS + 6] - margin, exit, clearance));
+    const delta = pace - speed;
+    out[0] = Math.max(0.005, Math.min(0.995, 0.98 + delta * 7));
+    out[1] = Math.max(-1, Math.min(1, bearing * 1.85 + lateral * 0.3));
+    out[2] = Math.max(0.004, Math.min(0.995, (-delta - 0.035) * 5));
   }
 
   runGeneration(): { best: number; laps: number; frames: number } {

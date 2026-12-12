@@ -1,4 +1,5 @@
 import { DRIVE } from "./driveParams";
+import type { LineChoice } from "./RacingLine";
 import { CrashBook } from "./CrashMemory";
 
 /** Compact continuous-output network for fast neuroevolution. */
@@ -11,6 +12,7 @@ export class FastBrain {
   readonly inSize: number;
   readonly hidden: number;
   readonly outSize: number;
+  racingLine: LineChoice = 0;
   /** Lessons from crashes — inherited by clones / children. */
   crashBook = new CrashBook();
   private hiddenActs: Float32Array;
@@ -128,6 +130,7 @@ export class FastBrain {
     c.w2.set(this.w2);
     c.b2.set(this.b2);
     c.crashBook = this.crashBook.clone();
+    c.racingLine = this.racingLine;
     return c;
   }
 
@@ -231,6 +234,7 @@ export class FastBrain {
       inSize: this.inSize,
       hidden: this.hidden,
       outSize: this.outSize,
+      racingLine: this.racingLine,
       w1: Array.from(this.w1),
       b1: Array.from(this.b1),
       w2: Array.from(this.w2),
@@ -246,6 +250,7 @@ export class FastBrain {
     b.w2.set(data.w2);
     b.b2.set(data.b2);
     b.crashBook = CrashBook.fromJSON(data.crashBook);
+    b.racingLine = data.racingLine === 1 || data.racingLine === 2 || data.racingLine === 3 ? data.racingLine : 0;
     return b;
   }
 }

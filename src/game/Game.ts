@@ -90,6 +90,7 @@ export class Game {
   private trainingAccumulator = 0;
   private shownTrainingCrashes = 0;
   private trainingBursts = 0;
+  private impactSlowdown = 0;
   private sessionTime = 0;
   private finished = false;
   /** Race start lights: red → yellow → green → go. Null when racing. */
@@ -100,7 +101,6 @@ export class Game {
   private frameCount = 0;
   private container: HTMLElement;
   private circuitIndex = 0;
-  private leaderPulse = 0;
   private sensorRays = new SensorRays(DRIVE.rayCount);
   private watchCoach = false;
   private learningFocus = -1;
@@ -292,6 +292,7 @@ export class Game {
         return session ? {
           elapsed: session.elapsed, lapWindow: session.lapWindow, cleanLaps: session.cleanLaps,
           crashes: session.crashCount, renderedCrashes: self.trainingBursts,
+          paceTrials: self.trainer.fast!.paceTrials, paceCleanTrials: self.trainer.fast!.paceCleanTrials,
           drivers: session.drivers.map(({ attempts, crashes, updates, lessons }) => ({ attempts, crashes, updates, lessons })),
         } : null;
       },
@@ -528,7 +529,6 @@ export class Game {
         this.selectCircuit((this.circuitIndex + 1) % CURATED_CIRCUITS.length);
         break;
       case "retrain-fresh":
-        this.trainer.fastLearn = false;
         this.beginTraining(true);
 
         break;
@@ -575,7 +575,6 @@ export class Game {
     this.track.setElevation(elevationForCircuit(layout.id) ?? proceduralElevation(layout.seed));
     this.editor.resetToDefault(layout.points);
     this.applyTheme(themeForCircuit(layout.id));
-    this.trainer.fastLearn = false;
     this.refreshDriveTrack();
     if (autoTrain) this.setMode("train");
   }
@@ -617,6 +616,7 @@ export class Game {
     this.trainingAccumulator = 0;
     this.shownTrainingCrashes = 0;
     this.trainingBursts = 0;
+    this.impactSlowdown = 0;
     this.sessionTime = 0;
     this.finished = false;
     this.watchCoach = false;
@@ -793,7 +793,7 @@ export class Game {
     this.clearCars();
     const n = this.trainer.fast?.agents.length ?? 24;
     for (let i = 0; i < n; i++) {
-      const car = new Car(this.colors[i % this.colors.length], 22, 3.1, 16, false);
+      const car = new Car(this.colors[i % this.colors.length], DRIVE.maxSpeed, DRIVE.rotSpeed, DRIVE.accel, false);
       car.reset(this.track, (i % 5) - 2);
       this.visualCars.push(car);
       this.carGroup.add(car.mesh);
@@ -817,7 +817,6 @@ export class Game {
       if (leader < 0) leader = trainer.leaderIndex;
     }
     this.learningFocus = leader;
-    this.leaderPulse = (this.leaderPulse + 0.08) % (Math.PI * 2);
     this.trainAura.setVisible(true);
 
     // Rebuild visuals if population size changed after a generation
@@ -844,7 +843,6 @@ export class Game {
       car.setGhost(!a.alive);
       car.mesh.visible = true;
       const isLeader = i === leader && a.alive;
-      car.mesh.scale.setScalar(isLeader ? 1.14 + Math.sin(this.leaderPulse) * 0.04 : 1);
       car.syncMeshFast();
       const fitness = Math.min(1, a.score / bestScore);
       this.trainAura.updateCar(i, a.x, ride.y, a.z, a.alive, isLeader, fitness);
@@ -925,8 +923,11 @@ export class Game {
     const fast = this.trainer.fast;
     const session = fast?.observation;
     if (!fast || !session) return;
-    this.trainingAccumulator = Math.min(0.15, this.trainingAccumulator + dt * (this.trainer.fastLearn ? 4 : 1));
-    const steps = Math.min(this.trainer.fastLearn ? 8 : 3, Math.floor(this.trainingAccumulator / POLICY_STEP_SECONDS));
+    this.impactSlowdown = Math.max(0, this.impactSlowdown - dt);
+    const speed = this.trainer.fastLearn && session.elapsed >= 2 && this.impactSlowdown === 0 ? 4 : 1;
+    this.hud.setPlaybackSpeed(speed, this.impactSlowdown > 0);
+    this.trainingAccumulator = Math.min(0.15, this.trainingAccumulator + dt * speed);
+    const steps = Math.min(speed === 4 ? 8 : 3, Math.floor(this.trainingAccumulator / POLICY_STEP_SECONDS));
     if (steps === 0) return;
     this.trainingAccumulator -= steps * POLICY_STEP_SECONDS;
     this.trainer.liveStep(steps);
@@ -935,6 +936,10 @@ export class Game {
 
     const arrivals = session.crashCount - this.shownTrainingCrashes;
     if (arrivals > 0) {
+      if (this.shownTrainingCrashes === 0 && this.trainer.fastLearn) {
+        this.impactSlowdown = 1;
+        this.trainingAccumulator = Math.min(this.trainingAccumulator, POLICY_STEP_SECONDS);
+      }
       const focus = this.visualCars[this.learningFocus]?.position;
       const crashes = session.crashes.slice(-Math.min(arrivals, session.crashes.length));
       if (focus) crashes.sort((a, b) =>
@@ -1126,6 +1131,7 @@ export class Game {
       observed: training && trainer?.observation ? {
         elapsed: trainer.observation.elapsed, complete: trainer.observation.showcaseDone,
         crashes: trainer.observation.crashCount, cleanLaps: trainer.observation.cleanLaps,
+        paceSearch: trainer.chasingBestTime,
       } : undefined,
       gap,
       progress: training ? this.trainer.trainingProgress() : undefined,

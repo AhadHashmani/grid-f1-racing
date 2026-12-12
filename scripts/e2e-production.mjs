@@ -101,7 +101,7 @@ try {
     assert.ok(meter.height < 120, `the progress panel is ${meter.height}px tall`);
     assert.ok(meter.y >= actionsBar.y + actionsBar.height, "the progress panel clears the action buttons");
     assert.equal(await page.getByRole("complementary", { name: "Driver telemetry" }).isVisible(), false);
-    await page.getByRole("button", { name: "Fast learn", exact: true }).click();
+    assert.equal(await page.locator("#btn-fast-learn").innerText(), "Playback 4×");
     const report = page.getByRole("dialog", { name: "Training report" });
     await report.waitFor({ timeout: 65000 });
     await report.getByText(/Race starts in/).waitFor();

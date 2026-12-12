@@ -26,9 +26,10 @@ export function trainingReport(trainer: FastTrainer) {
   }
 
   const source = document.createElement("p");
-  source.textContent = trainer.championDriver
-    ? `Learner ${trainer.championDriver} qualified in ${trainer.championLapTime!.toFixed(2)} s with coaching off.`
-    : `The network trained on coach examples qualified in ${trainer.championLapTime!.toFixed(2)} s with coaching off.`;
+  const best = trainer.bestCrossingTime!;
+  const comparison = trainer.paceBaseline !== null && trainer.paceBaseline - best >= 0.01
+    ? ` (down from ${trainer.paceBaseline.toFixed(2)} s)` : "";
+  source.textContent = `Champion ${best.toFixed(2)} s${comparison}. ${trainer.paceCleanTrials} clean of ${trainer.paceTrials} timed trials.`;
 
   const grid = document.createElement("div");
   grid.className = "report-grid";

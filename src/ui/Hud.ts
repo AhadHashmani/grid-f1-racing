@@ -121,11 +121,15 @@ export class Hud {
     const btn = this.root.querySelector("#btn-fast-learn") as HTMLButtonElement | null;
     if (!btn) return;
     btn.classList.toggle("primary", on);
-    btn.textContent = on ? "Fast learn · up to 4×" : "Fast learn";
+    btn.textContent = on ? "Playback 4×" : "Playback 1×";
     btn.setAttribute("aria-pressed", String(on));
-    btn.title = on
-      ? "Return to normal training speed"
-      : "Simulate more steps each frame";
+    btn.title = on ? "Switch to real-time playback" : "Switch to accelerated playback";
+  }
+
+  setPlaybackSpeed(speed: number, impact: boolean) {
+    const label = this.root.querySelector("#playback-speed");
+    const text = impact ? "Wall hit · 1×" : `${speed}× speed`;
+    if (label && label.textContent !== text) label.textContent = text;
   }
 
   private renderShell() {
@@ -176,7 +180,7 @@ export class Hud {
         <div class="learn-meter hidden" id="learn-meter">
           <div class="learn-meter-top">
             <span id="learn-label">Swarm lap progress</span>
-            <span id="stat-lessons">0 crash lessons</span>
+            <span><span id="playback-speed">1× speed</span> · <span id="stat-lessons">0 wall hits</span></span>
           </div>
           <div class="learn-track" id="learn-progress" role="progressbar" aria-labelledby="learn-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="learn-fill" id="learn-fill"></div>
@@ -458,7 +462,7 @@ export class Hud {
     steer?: number;
     grade?: number;
     learningPhase?: "swarm" | "imitation" | "validation";
-    observed?: { elapsed: number; complete: boolean; crashes: number; cleanLaps: number };
+    observed?: { elapsed: number; complete: boolean; crashes: number; cleanLaps: number; paceSearch: boolean };
   }) {
     this.genEl.textContent = String(opts.observed?.cleanLaps ?? opts.generation);
     this.scoreEl.textContent = String(opts.bestScore);
@@ -489,7 +493,7 @@ export class Hud {
       this.progressFill.style.width = `${pct}%`;
       this.root.querySelector("#learn-progress")!.setAttribute("aria-valuenow", String(pct));
       this.learnLabel.textContent = this.trainedReady ? "Driver qualified"
-        : opts.observed ? `${opts.observed.elapsed < 3 ? "First look" : opts.observed.complete ? "Qualifying the driver" : "Live practice"} · ${Math.floor(opts.observed.elapsed)} s`
+        : opts.observed ? `${opts.observed.elapsed < 3 ? "First look" : opts.observed.complete ? opts.observed.paceSearch ? "Timing faster lines" : "Qualifying the driver" : "Live practice"} · ${Math.floor(opts.observed.elapsed)} s`
         : `${validating ? "Unassisted lap check" : opts.learningPhase === "imitation" ? "Coach examples" : "Swarm lap progress"} · ${pct}%`;
     }
     if (opts.observed) this.lessonsEl.textContent = `${opts.observed.crashes} wall hits`;

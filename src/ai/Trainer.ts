@@ -27,7 +27,7 @@ export class Trainer {
   champion: FastBrain | null = null;
   fast: FastTrainer | null = null;
   /** Extra physics bursts per frame when user enables Fast Learn. */
-  fastLearn = false;
+  fastLearn = true;
 
   setTrackHash(hash: string) {
     if (hash === this.trackHash) return;
@@ -53,7 +53,7 @@ export class Trainer {
     this.fast = fast;
     if (saved && (this.bestLapTime === null || saved.lapTime <= this.bestLapTime)) this.restore(saved);
     if (observe) {
-      fast.startObservation();
+      fast.startObservation(this.champion);
       this.generation = 1;
       this.bestScore = 0;
       return;
@@ -86,6 +86,7 @@ export class Trainer {
       if (brain?.inSize !== FAST_INPUTS || brain.hidden !== BRAIN_HIDDEN || brain.outSize !== 3 ||
           !validWeights(brain.w1, FAST_INPUTS * BRAIN_HIDDEN) || !validWeights(brain.b1, BRAIN_HIDDEN) ||
           !validWeights(brain.w2, BRAIN_HIDDEN * 3) || !validWeights(brain.b2, 3)) return null;
+      if (brain.racingLine !== undefined && ![0, 1, 2, 3].includes(brain.racingLine)) return null;
       if (!Array.isArray(brain.crashBook) || brain.crashBook.some((lesson) => !lesson ||
           !Number.isInteger(lesson.progressBin) || (lesson.side !== -1 && lesson.side !== 1) ||
           !Number.isFinite(lesson.front) || !Number.isFinite(lesson.steer) || !Number.isFinite(lesson.brake))) return null;
