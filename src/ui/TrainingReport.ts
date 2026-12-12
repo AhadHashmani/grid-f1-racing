@@ -1,3 +1,4 @@
+import { RACING_LINE_NAMES } from "../sim/RacingLine";
 import type { FastTrainer } from "../sim/FastTrainer";
 
 export function trainingReport(trainer: FastTrainer) {
@@ -26,10 +27,11 @@ export function trainingReport(trainer: FastTrainer) {
   }
 
   const source = document.createElement("p");
-  const best = trainer.bestCrossingTime!;
-  const comparison = trainer.paceBaseline !== null && trainer.paceBaseline - best >= 0.01
+  const best = trainer.bestCrossingTime;
+  const comparison = best !== null && trainer.paceBaseline !== null && trainer.paceBaseline - best >= 0.01
     ? ` (down from ${trainer.paceBaseline.toFixed(2)} s)` : "";
-  source.textContent = `Champion ${best.toFixed(2)} s${comparison}. ${trainer.paceCleanTrials} clean of ${trainer.paceTrials} timed trials.`;
+  source.textContent = best === null ? "The three-lap practice limit ended before a driver qualified."
+    : `Champion ${best.toFixed(2)} s${comparison}. ${trainer.paceCleanTrials} clean of ${trainer.paceTrials} timed trials.`;
 
   const grid = document.createElement("div");
   grid.className = "report-grid";
@@ -94,7 +96,6 @@ export function trainingReport(trainer: FastTrainer) {
     detail.replaceChildren(table);
   }
   const time = (seconds: number | null) => seconds === null ? "—" : `${seconds.toFixed(2)} s`;
-  const lines = ["Centre", "Balanced", "Wide", "Tight"];
   view.querySelector("select")!.addEventListener("change", (event) => {
     const selected = (event.target as HTMLSelectElement).value;
     grid.hidden = selected !== "standings";
@@ -109,7 +110,7 @@ export function trainingReport(trainer: FastTrainer) {
       ]), "Per-driver attempts, speed and lessons");
     } else if (selected === "trials") {
       table(["Trial", "Line", "Lap", "S1", "S2", "S3"], trainer.paceResults.map((run, i) => [
-        `${i + 1}${run.personalBest ? " ↑" : ""}`, lines[run.line], time(run.time),
+        `${i + 1}${run.personalBest ? " ↑" : ""}`, RACING_LINE_NAMES[run.line], time(run.time),
         ...[0, 1, 2].map((sector) => time(run.sectors[sector] ?? null)),
       ]), "Clean lap and sector times for each timed trial");
     } else if (selected === "session") {

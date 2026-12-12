@@ -120,19 +120,15 @@ export class Hud {
     if (button.textContent !== label) button.textContent = label;
   }
 
-  setFastLearn(on: boolean) {
-    const btn = this.root.querySelector("#btn-fast-learn") as HTMLButtonElement | null;
+  setFastLearn(speed: 4 | 8) {
+    const btn = this.root.querySelector<HTMLButtonElement>("#btn-fast-learn");
     if (!btn) return;
-    btn.classList.toggle("primary", on);
-    btn.textContent = on ? "Playback 4×" : "Playback 1×";
-    btn.setAttribute("aria-pressed", String(on));
-    btn.title = on ? "Switch to real-time playback" : "Switch to accelerated playback";
-  }
-
-  setPlaybackSpeed(speed: number, impact: boolean) {
+    btn.classList.toggle("primary", speed === 8);
+    btn.textContent = `Playback ${speed}×`;
+    btn.setAttribute("aria-pressed", String(speed === 8));
+    btn.title = `Switch to ${speed === 4 ? 8 : 4}× playback`;
     const label = this.root.querySelector("#playback-speed");
-    const text = impact ? "Wall hit · 1×" : `${speed}× speed`;
-    if (label && label.textContent !== text) label.textContent = text;
+    if (label) label.textContent = `${speed}× target`;
   }
 
   private renderShell() {
@@ -188,7 +184,7 @@ export class Hud {
         <div class="learn-meter hidden" id="learn-meter">
           <div class="learn-meter-top">
             <span id="learn-label">Swarm lap progress</span>
-            <span><span id="playback-speed">1× speed</span> · <span id="stat-lessons">0 wall hits</span></span>
+            <span><span id="playback-speed">4× target</span> · <span id="stat-lessons">0 wall hits</span></span>
           </div>
           <div class="learn-track" id="learn-progress" role="progressbar" aria-labelledby="learn-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="learn-fill" id="learn-fill"></div>
@@ -496,7 +492,7 @@ export class Hud {
     steer?: number;
     grade?: number;
     learningPhase?: "swarm" | "imitation" | "validation";
-    observed?: { elapsed: number; complete: boolean; crashes: number; cleanLaps: number; paceSearch: boolean };
+    observed?: { elapsed: number;  crashes: number; cleanLaps: number; paceSearch: boolean; practiceLap: number; practiceLimit: number };
   }) {
     this.genEl.textContent = String(opts.observed?.cleanLaps ?? opts.generation);
     this.scoreEl.textContent = String(opts.bestScore);
@@ -527,7 +523,7 @@ export class Hud {
       this.progressFill.style.width = `${pct}%`;
       this.root.querySelector("#learn-progress")!.setAttribute("aria-valuenow", String(pct));
       this.learnLabel.textContent = this.trainedReady ? "Driver qualified"
-        : opts.observed ? `${opts.observed.elapsed < 3 ? "First look" : opts.observed.complete ? opts.observed.paceSearch ? "Timing faster lines" : "Qualifying the driver" : "Live practice"} · ${Math.floor(opts.observed.elapsed)} s`
+        : opts.observed ? `${opts.observed.elapsed < 3 ? "First look" : opts.observed.paceSearch ? "Timing faster lines" : "Live practice"} · Lap ${opts.observed.practiceLap}/${opts.observed.practiceLimit}`
         : `${validating ? "Unassisted lap check" : opts.learningPhase === "imitation" ? "Coach examples" : "Swarm lap progress"} · ${pct}%`;
     }
     if (opts.observed) this.lessonsEl.textContent = `${opts.observed.crashes} wall hits`;
@@ -590,10 +586,12 @@ export class Hud {
   }
 
   showTrainingReport(trainer: FastTrainer) {
-    this.showResult("Training report", "", [
+    const actions = trainer.champion ? [
       { label: "Race champion", action: "start-race", primary: true },
       { label: "Hold report", action: "hold-report" },
       { label: "Watch champion", action: "watch-champ" },
+    ] : [{ label: "Retry training", action: "retrain-fresh", primary: true }];
+    this.showResult("Training report", "", [...actions,
       { label: "Menu", action: "back-menu" },
     ], trainingReport(trainer));
   }

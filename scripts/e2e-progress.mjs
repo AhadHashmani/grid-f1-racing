@@ -120,14 +120,15 @@ try {
     await labToggle.click();
   }
   const playback = page.locator("#btn-fast-learn");
-  assert.equal(await playback.getAttribute("aria-pressed"), "true", "accelerated playback is the default");
+  assert.equal(await playback.innerText(), "Playback 4×", "accelerated playback is the default");
   await playback.click();
-  assert.equal(await playback.innerText(), "Playback 1×");
+  assert.equal(await playback.innerText(), "Playback 8×");
   await playback.click();
   assert.equal(await playback.innerText(), "Playback 4×");
   const report = page.getByRole("dialog", { name: "Training report" });
   await report.waitFor({ timeout: 100000 });
   const training = await page.evaluate(() => window.__grid.trainingSnapshot());
+  assert.ok(training.elapsed <= training.timeLimit);
   assert.ok(training.elapsed >= training.lapWindow, "fast learn keeps the full visible session");
   assert.ok(training.cleanLaps >= 1, "practice actually completes a lap");
   assert.ok(training.paceTrials >= 12 && training.paceCleanTrials > 0, "the champion came from timed clean-lap search");

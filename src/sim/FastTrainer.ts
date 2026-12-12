@@ -1,7 +1,7 @@
-import { FastBrain } from "./FastBrain";
+import { FastBrain, PACE_REGIONS } from "./FastBrain";
 import { FastTrack } from "./FastTrack";
 import { RacingLine, type LineChoice } from "./RacingLine";
-import { TrainingSession } from "./TrainingSession";
+import { MAX_PRACTICE_LAPS, TrainingSession } from "./TrainingSession";
 import { BRAIN_HIDDEN, DRIVE, senseInputSize, steerAuthority } from "./driveParams";
 
 export type LapState = {
@@ -177,7 +177,9 @@ export class FastTrainer {
   }
 
   get observationDone() {
-    return !!this.observation?.showcaseDone && !!this.champion && this.paceSearchDone && !this.validation;
+    const session = this.observation;
+    return !!session && (session.expired ||
+      (session.showcaseDone && !!this.champion && this.paceSearchDone && !this.validation));
   }
 
   private spawn(brain: FastBrain, lane: number, gridIndex = 0, coach = false, along = gridIndex % 4): AgentState {
@@ -425,7 +427,7 @@ export class FastTrainer {
     const state = this.spawn(brain.clone(), lane, 0, false, -3);
     return this.startTimedLap(state, () => {
       this.sense(state, state.brain.racingLine);
-      state.brain.think(this.input, this.out);
+      state.brain.think(this.input, this.out, state.progress);
       return { throttle: this.out[0], steer: this.out[1], brake: this.out[2] };
     }, recoverOnContact);
   }
@@ -440,8 +442,11 @@ export class FastTrainer {
     recoverOnContact: boolean,
   ): TimedLap<State> {
     const maxTicks = Math.ceil(Math.max(75, this.track.totalLength / 8) / POLICY_STEP_SECONDS);
+    const finish = this.track.samples[0];
+    const finishDistance = (x: number, z: number) => (x - finish.x) * finish.tx + (z - finish.z) * finish.tz;
     let frame = 0;
     let lapTime: number | null = null;
+    let measuredCrossing: number | null = null;
     let crossingTime: number | null = null;
     let done = false;
     return {
@@ -463,10 +468,17 @@ export class FastTrainer {
           const fraction = (threshold - before) / (state.progress - before);
           state.sectorTimes.push((frame - 1 + fraction) * POLICY_STEP_SECONDS);
         }
-        if (state.laps > 0) {
+        if (measuredCrossing === null && (before >= 0.95 || state.laps > 0)) {
+          const previousDistance = finishDistance(x, z);
+          const nextDistance = finishDistance(state.x, state.z);
+          if (previousDistance <= 0 && nextDistance > 0) {
+            const fraction = -previousDistance / (nextDistance - previousDistance);
+            measuredCrossing = (frame - 1 + fraction) * POLICY_STEP_SECONDS;
+          }
+        }
+        if (state.laps > 0 && measuredCrossing !== null) {
           lapTime = frame * POLICY_STEP_SECONDS;
-          const fraction = (1 - before) / (1 - before + state.progress);
-          crossingTime = (frame - 1 + fraction) * POLICY_STEP_SECONDS;
+          crossingTime = measuredCrossing;
           state.sectorTimes.push(crossingTime);
         }
         done = lapTime !== null || !state.alive || frame === maxTicks;
@@ -679,9 +691,14 @@ export class FastTrainer {
   }
 
   private observeStep(session: TrainingSession, dt: number) {
-    session.elapsed += dt;
+    if (this.observationDone) {
+      return { generationDone: false, lapComplete: session.cleanLaps > 0,
+        alive: this.agents.filter((agent) => agent.alive).length, leaderIndex: this.leaderIndex };
+    }
+    session.elapsed = Math.min(session.timeLimit, session.elapsed + dt);
     this.agents.forEach((agent, index) => {
       const driver = session.drivers[index];
+      if (driver.cleanLaps >= MAX_PRACTICE_LAPS) return;
       if (!agent.alive && session.elapsed >= driver.restartAt) {
         agent = this.spawn(agent.brain, (index % 5) - 2, index, agent.coach, -3);
         agent.lastCpFrame = this.frame;
@@ -823,14 +840,14 @@ export class FastTrainer {
   private *searchForPace(): Generator<void> {
     const finalists: FastBrain[] = [];
     if (this.incumbent) yield* this.timePaceCandidate(this.incumbent);
-    const plans: readonly [LineChoice, number][] = [[2, 2], [1, 1], [3, 2], [2, 0], [3, 0], [2, 1]];
+    const plans: readonly [LineChoice, number][] = [[2, 2], [1, 1], [3, 2], [2, 0], [3, 0], [2, 1], [4, 1], [5, 0], [5, 2]];
     for (const [line, pass] of plans) {
       const brain = FastBrain.centerlineSeed(FAST_INPUTS);
       brain.racingLine = line;
       yield* this.distillPolicy(brain, line === 3 ? 7 : 8, pass, false);
       yield* this.timePaceCandidate(brain);
       // A promising line can need a different steering gain even if its first lap crashes.
-      if (line === 3 || line === 2 && pass === 2) finalists.push(brain);
+      if (line >= 3 || line === 2 && pass === 2) finalists.push(brain);
     }
 
     for (const candidate of finalists) {
@@ -866,6 +883,24 @@ export class FastTrainer {
       const candidate = this.adjustPace(this.champion!, 0.16, -0.05, 1);
       candidate.b2[1] += trim;
       yield* this.timePaceCandidate(candidate, this.preciseChampionTime);
+    }
+
+    // Each trial learns a track-local change to the driver's output weights.
+    // Fractional progress blends neighboring weights, including across the start line.
+    const localChanges = [
+      [0.60, -0.035, -0.35], [0.60, 0.035, -0.35],
+      [0.16, -0.09, -0.08], [0.16, 0.09, -0.08],
+      [-0.24, -0.06, 0.17], [-0.24, 0.06, 0.17],
+    ] as const;
+    for (let region = 0; region < PACE_REGIONS; region++) {
+      for (const [throttle, steer, brake] of localChanges) {
+        const candidate = this.champion!.clone();
+        const weights = candidate.paceWeights ??= new Float32Array(PACE_REGIONS * 3);
+        weights[region * 3] += throttle;
+        weights[region * 3 + 1] += steer;
+        weights[region * 3 + 2] += brake;
+        yield* this.timePaceCandidate(candidate, this.preciseChampionTime);
+      }
     }
   }
 

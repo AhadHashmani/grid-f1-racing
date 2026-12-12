@@ -1,3 +1,4 @@
+import { MAX_PRACTICE_LAPS } from "../sim/TrainingSession";
 import * as THREE from "three";
 import { SensorRays } from "../ai/SensorRays";
 import { Trainer } from "../ai/Trainer";
@@ -90,7 +91,6 @@ export class Game {
   private trainingAccumulator = 0;
   private shownTrainingCrashes = 0;
   private trainingBursts = 0;
-  private impactSlowdown = 0;
   private sessionTime = 0;
   private finished = false;
   /** Race start lights: red → yellow → green → go. Null when racing. */
@@ -290,7 +290,7 @@ export class Game {
       trainingSnapshot: () => {
         const session = self.trainer.fast?.observation;
         return session ? {
-          elapsed: session.elapsed, lapWindow: session.lapWindow, cleanLaps: session.cleanLaps,
+          elapsed: session.elapsed, lapWindow: session.lapWindow, timeLimit: session.timeLimit, cleanLaps: session.cleanLaps,
           crashes: session.crashCount, renderedCrashes: self.trainingBursts,
           paceTrials: self.trainer.fast!.paceTrials, paceCleanTrials: self.trainer.fast!.paceCleanTrials,
           drivers: session.drivers.map(({ attempts, crashes, updates, lessons }) => ({ attempts, crashes, updates, lessons })),
@@ -494,7 +494,7 @@ export class Game {
         break;
       case "auto-race":
         this.autoRace = !this.autoRace;
-        this.autoRaceAt = this.autoRace && this.trainer.fast?.observationDone ? performance.now() + 12000 : null;
+        this.autoRaceAt = this.autoRace && this.trainer.fast?.observationDone && this.trainer.fast.champion ? performance.now() + 12000 : null;
         this.hud.setAutoRace(this.autoRace, this.autoRaceAt === null ? null : 12);
         break;
       case "hold-report":
@@ -533,8 +533,8 @@ export class Game {
 
         break;
       case "fast-learn":
-        this.trainer.fastLearn = !this.trainer.fastLearn;
-        this.hud.setFastLearn(this.trainer.fastLearn);
+        this.trainer.playbackSpeed = this.trainer.playbackSpeed === 4 ? 8 : 4;
+        this.hud.setFastLearn(this.trainer.playbackSpeed);
 
         break;
     }
@@ -562,10 +562,12 @@ export class Game {
 
   private syncCarToTrack(car: Car, dt: number) {
     const target = this.surfacePose(car.position.x, car.position.z, car.yaw, car.lastProgress);
-    const { y, pitch } = settleRoadPose(car.groundY, car.pitch, target, dt);
-    car.groundY = y;
-    car.pitch = pitch;
-    car.position.y = y;
+    const pose = settleRoadPose(car.groundY, car.pitch, target, dt);
+    const surface = this.driveTrack?.roadHeight(car.position.x, car.position.z, car.lastProgress) ?? target.y;
+    // On a climb, the suspension can lag the axle pitch but the hull must stay above the road.
+    car.groundY = Math.max(surface - 0.025, Math.min(pose.y, surface + 0.10));
+    car.pitch = pose.pitch;
+    car.position.y = car.groundY;
     car.syncMesh();
   }
 
@@ -582,7 +584,7 @@ export class Game {
 
   private hasTrainedChampion(): boolean {
     this.trainer.setTrackHash(this.track.hashLayout());
-    if (this.mode === "train" && this.trainer.fast?.observation) return this.trainer.fast.observationDone;
+    if (this.mode === "train" && this.trainer.fast?.observation) return this.trainer.fast.observationDone && !!this.trainer.fast.champion;
     return !!(this.trainer.champion || this.trainer.hasSavedChampion());
   }
 
@@ -617,7 +619,6 @@ export class Game {
     this.trainingAccumulator = 0;
     this.shownTrainingCrashes = 0;
     this.trainingBursts = 0;
-    this.impactSlowdown = 0;
     this.sessionTime = 0;
     this.finished = false;
     this.watchCoach = false;
@@ -629,7 +630,7 @@ export class Game {
     this.buildVisualSwarm();
     this.chase.setStyle("swarm");
     this.chase.reset();
-    this.hud.setFastLearn(this.trainer.fastLearn);
+    this.hud.setFastLearn(this.trainer.playbackSpeed);
     this.hud.setAutoRace(this.autoRace, null);
     this.refreshReadyState();
   }
@@ -925,16 +926,14 @@ export class Game {
     const fast = this.trainer.fast;
     const session = fast?.observation;
     if (!fast || !session) return;
-    this.impactSlowdown = Math.max(0, this.impactSlowdown - dt);
-    const speed = this.trainer.fastLearn && session.elapsed >= 2 && this.impactSlowdown === 0 ? 4 : 1;
-    this.hud.setPlaybackSpeed(speed, this.impactSlowdown > 0);
-    this.trainingAccumulator = Math.min(0.15, this.trainingAccumulator + dt * speed);
-    const steps = Math.min(speed === 4 ? 8 : 3, Math.floor(this.trainingAccumulator / POLICY_STEP_SECONDS));
+    const speed = this.trainer.playbackSpeed;
+    this.trainingAccumulator = Math.min(speed * 0.05, this.trainingAccumulator + dt * speed);
+    const steps = Math.floor(this.trainingAccumulator / POLICY_STEP_SECONDS);
     if (steps === 0) return;
     // Timed candidate evaluations do extra work alongside every swarm tick.
     const deadline = this.trainer.fast?.chasingBestTime ? performance.now() + 12 : Infinity;
-    // Keep advancing near real time even when a slower device exceeds the frame budget.
-    const minimumSteps = Math.ceil(dt / POLICY_STEP_SECONDS);
+    // Give accelerated playback a minimum share of each frame during model search.
+    const minimumSteps = Math.ceil(dt * speed * 0.5 / POLICY_STEP_SECONDS);
     const { stepped } = this.trainer.liveStep(steps, deadline, minimumSteps);
     this.trainingAccumulator -= stepped * POLICY_STEP_SECONDS;
     this.sessionTime = session.elapsed;
@@ -942,10 +941,6 @@ export class Game {
 
     const arrivals = session.crashCount - this.shownTrainingCrashes;
     if (arrivals > 0) {
-      if (this.shownTrainingCrashes === 0 && this.trainer.fastLearn) {
-        this.impactSlowdown = 1;
-        this.trainingAccumulator = Math.min(this.trainingAccumulator, POLICY_STEP_SECONDS);
-      }
       const focus = this.visualCars[this.learningFocus]?.position;
       const crashes = session.crashes.slice(-Math.min(arrivals, session.crashes.length));
       if (focus) crashes.sort((a, b) =>
@@ -961,7 +956,7 @@ export class Game {
       this.finished = true;
       this.refreshReadyState();
       this.hud.showTrainingReport(fast);
-      this.autoRaceAt = this.autoRace ? performance.now() + 12000 : null;
+      this.autoRaceAt = this.autoRace && fast.champion ? performance.now() + 12000 : null;
       this.hud.setAutoRace(this.autoRace, this.autoRaceAt === null ? null : 12);
     }
   }
@@ -1143,9 +1138,12 @@ export class Game {
       grade: drivingCar?.pitch,
       learningPhase: training ? trainer?.learningPhase : undefined,
       observed: training && trainer?.observation ? {
-        elapsed: trainer.observation.elapsed, complete: trainer.observation.showcaseDone,
+        elapsed: trainer.observation.elapsed,
         crashes: trainer.observation.crashCount, cleanLaps: trainer.observation.cleanLaps,
         paceSearch: trainer.chasingBestTime,
+        practiceLap: Math.min(MAX_PRACTICE_LAPS,
+          1 + trainer.observation.drivers.reduce((most, driver) => Math.max(most, driver.cleanLaps), 0)),
+        practiceLimit: MAX_PRACTICE_LAPS,
       } : undefined,
       gap,
       progress: training ? this.trainer.trainingProgress() : undefined,

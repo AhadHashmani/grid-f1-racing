@@ -1,7 +1,8 @@
 import { DRIVE } from "./driveParams";
 import type { FastTrack } from "./FastTrack";
 
-export type LineChoice = 0 | 1 | 2 | 3;
+export const RACING_LINE_NAMES = ["Centre", "Balanced", "Wide", "Tight", "Apex", "Flow"] as const;
+export type LineChoice = 0 | 1 | 2 | 3 | 4 | 5;
 
 /** Smooth shortcuts through the track's cross sections, with room for the complete car body. */
 export class RacingLine {
@@ -27,7 +28,7 @@ export class RacingLine {
     });
 
     const offsets = new Float64Array(count);
-    const widthUse = choice === 1 ? 0.57 : choice === 2 ? 0.85 : 0.26;
+    const widthUse = [0, 0.57, 0.85, 0.26, 1.12, 1.12][choice];
     const bound = Math.max(0, (track.width * 0.5 - DRIVE.carHalf - 1.35) * widthUse);
     // Pull the line toward the chord between neighbours. The clamp keeps every point in its own cross section.
     for (let pass = 0; pass < 112; pass++) {
@@ -37,15 +38,26 @@ export class RacingLine {
         const a = this.samples[prev];
         const b = this.samples[i];
         const c = this.samples[next];
-        const x = (a.x + a.nx * offsets[prev] + c.x + c.nx * offsets[next]) * 0.5;
-        const z = (a.z + a.nz * offsets[prev] + c.z + c.nz * offsets[next]) * 0.5;
+        const sumX = a.x + a.nx * offsets[prev] + c.x + c.nx * offsets[next];
+        const sumZ = a.z + a.nz * offsets[prev] + c.z + c.nz * offsets[next];
+        let x = sumX * 0.5;
+        let z = sumZ * 0.5;
+        if (choice === 5) {
+          // Reduce curvature change with two more samples beyond the immediate chord.
+          const before = (i + count - 2) % count;
+          const after = (i + 2) % count;
+          const u = this.samples[before];
+          const v = this.samples[after];
+          x = (3.8 * sumX - 0.8 * (u.x + u.nx * offsets[before] + v.x + v.nx * offsets[after])) / 6;
+          z = (3.8 * sumZ - 0.8 * (u.z + u.nz * offsets[before] + v.z + v.nz * offsets[after])) / 6;
+        }
         offsets[i] = Math.max(-bound, Math.min(bound, (x - b.x) * b.nx + (z - b.z) * b.nz));
       }
     }
     this.offsets = offsets;
     this.limits = new Float64Array(count);
     const positions = this.samples.map(({ x, z, nx, nz }, i) => ({ x: x + nx * offsets[i], z: z + nz * offsets[i] }));
-    const usableSteer = choice === 2 ? 0.79 : choice === 1 ? 0.66 : 0.61;
+    const usableSteer = [0, 0.66, 0.79, 0.61, 0.84, 0.84][choice];
     for (let i = 0; i < count; i++) {
       const a = positions[(i + count - 1) % count];
       const b = positions[i];

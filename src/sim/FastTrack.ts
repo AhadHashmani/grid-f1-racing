@@ -1,4 +1,4 @@
-import { heightAt, type ElevationProfile } from "../track/elevation";
+import { gradeAt, heightAt, type ElevationProfile } from "../track/elevation";
 import { DRIVE, driveHalf, wallFace } from "./driveParams";
 
 export type ControlPoint = { x: number; z: number };
@@ -343,10 +343,11 @@ export class FastTrack {
 
   elevationAcceleration(x: number, z: number, yaw: number, progress: number): number {
     if (!this.elevation) return 0;
-    const dx = Math.sin(yaw) * 2;
-    const dz = Math.cos(yaw) * 2;
-    const rise = this.surfaceHeight(x + dx, z + dz, progress) - this.surfaceHeight(x - dx, z - dz, progress);
-    return Math.max(-2.2, Math.min(2.2, -3.6 * rise / 4));
+    const surface = this.surfaceProgress(x, z, progress);
+    const tangent = this.sampleAtProgress(surface);
+    const heading = Math.sin(yaw) * tangent.tx + Math.cos(yaw) * tangent.tz;
+    const grade = gradeAt(surface, this.elevation, this.totalLength, 3 / this.totalLength);
+    return -3.6 * grade * heading;
   }
 
   /**

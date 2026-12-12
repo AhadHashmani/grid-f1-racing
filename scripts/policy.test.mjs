@@ -151,10 +151,11 @@ test("practice keeps a wall correction through a retry before accepting a clean 
   const saved = trainer.agents.map((agent) => agent.brain);
   assert.equal(trainer.champion, null);
   assert.equal(session.crashCount, 0);
-  for (let tick = 0; tick < 2700 && !trainer.observationDone; tick++) trainer.liveStep();
+  for (let tick = 0; tick < 4800 && !trainer.observationDone; tick++) trainer.liveStep();
   assert.ok(trainer.observationDone);
   assert.ok(session.elapsed >= session.lapWindow, "qualification alone cannot end live practice");
-  assert.ok(session.elapsed < 2 * session.lapWindow, "the practiced track finishes within two lap windows");
+  assert.ok(session.elapsed <= 3 * session.lapWindow, "practice has a hard three-lap limit");
+  assert.ok(session.drivers.every((driver) => driver.cleanLaps <= 3));
   assert.ok(session.cleanLaps > 0);
   const recovering = session.drivers.find((driver) => driver.crashes > 0 && driver.attempts > 1 && driver.lessons > 0);
   assert.ok(recovering, "a real crash was learned from and retried");
@@ -369,4 +370,39 @@ test("chase follows the car through the hills on every preset circuit", () => {
       }
     }
   }
+});
+
+test("two cars crossing the painted line in one tick keep distinct times", () => {
+  const simulation = new FastTrainer(track);
+  const finish = track.samples[0];
+  const startingProgress = track.samples.at(-1).distance / track.totalLength;
+  const finishInOneTick = (distance) => {
+    const lap = simulation.startManualLap(() => ({ throttle: 0, steer: 0, brake: 0 }), 0);
+    Object.assign(lap.state, {
+      x: finish.x - finish.tx * distance, z: finish.z - finish.tz * distance,
+      yaw: Math.atan2(finish.tx, finish.tz), speed: 20, progress: startingProgress,
+      checkpoint: simulation.checkpoints.length,
+    });
+    lap.step();
+    assert.ok(lap.crossingTime > 0 && lap.crossingTime < POLICY_STEP_SECONDS);
+    return lap;
+  };
+  const ahead = finishInOneTick(0.09);
+  const behind = finishInOneTick(0.28);
+  assert.equal(ahead.lapTime, behind.lapTime);
+  assert.equal(decideRace(behind, ahead), "rival");
+  assert.equal(decideRace(ahead, behind), "player");
+});
+
+test("an unqualified session stops at the three-lap time limit", () => {
+  const simulation = new FastTrainer(track, 4);
+  simulation.startObservation();
+  const session = simulation.observation;
+  session.elapsed = session.timeLimit - POLICY_STEP_SECONDS * 0.5;
+  simulation.liveStep();
+  assert.equal(session.elapsed, session.timeLimit);
+  assert.equal(simulation.observationDone, true);
+  assert.equal(simulation.champion, null);
+  simulation.liveStep();
+  assert.equal(session.elapsed, session.timeLimit);
 });

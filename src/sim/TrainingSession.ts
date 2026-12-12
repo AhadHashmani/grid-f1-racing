@@ -1,6 +1,8 @@
 import type { AgentState, LapState } from "./FastTrainer";
 import { DRIVE } from "./driveParams";
 
+export const MAX_PRACTICE_LAPS = 3;
+
 export type DriverRun = {
   id: number;
   coach: boolean;
@@ -51,12 +53,21 @@ export class TrainingSession {
     }));
   }
 
+  get timeLimit() {
+    return this.lapWindow * MAX_PRACTICE_LAPS;
+  }
+
+  get expired() {
+    return this.elapsed >= this.timeLimit;
+  }
+
   get showcaseDone() {
-    return this.elapsed >= this.lapWindow && (this.cleanLaps > 0 || this.elapsed >= this.lapWindow * 2);
+    return this.elapsed >= this.lapWindow &&
+      (this.drivers.some((driver) => driver.cleanLaps >= 2) || this.elapsed >= this.lapWindow * 2);
   }
 
   get progress() {
-    return Math.min(1, this.elapsed / this.lapWindow);
+    return Math.min(1, this.elapsed / this.timeLimit);
   }
 
   record(run: DriverRun, agent: AgentState, previousLaps: number, previouslyAlive: boolean, checkpoints: number) {

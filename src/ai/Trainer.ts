@@ -1,4 +1,5 @@
-import { FastBrain } from "../sim/FastBrain";
+import { RACING_LINE_NAMES } from "../sim/RacingLine";
+import { FastBrain, PACE_REGIONS } from "../sim/FastBrain";
 import { FastTrack } from "../sim/FastTrack";
 import { FAST_INPUTS, FastTrainer } from "../sim/FastTrainer";
 import { BRAIN_HIDDEN } from "../sim/driveParams";
@@ -6,8 +7,8 @@ import type { ElevationProfile } from "../track/elevation";
 import type { ControlPoint } from "../track/Track";
 
 // A lap qualified under the prior physics must earn a new checkpoint on this build.
-const SAVE_KEY = "grid-f1-policy-v3";
-const PREVIOUS_SAVE_KEY = "grid-f1-policy-v2";
+const SAVE_KEY = "grid-f1-policy-v4";
+const PREVIOUS_SAVE_KEY = "grid-f1-policy-v3";
 
 type ChampionSave = {
   brain: ReturnType<FastBrain["toJSON"]>;
@@ -27,8 +28,7 @@ export class Trainer {
   trackHash = "";
   champion: FastBrain | null = null;
   fast: FastTrainer | null = null;
-  /** Extra physics bursts per frame when user enables Fast Learn. */
-  fastLearn = true;
+  playbackSpeed: 4 | 8 = 4;
 
   setTrackHash(hash: string) {
     if (hash === this.trackHash) return;
@@ -90,7 +90,8 @@ export class Trainer {
       if (brain?.inSize !== FAST_INPUTS || brain.hidden !== BRAIN_HIDDEN || brain.outSize !== 3 ||
           !validWeights(brain.w1, FAST_INPUTS * BRAIN_HIDDEN) || !validWeights(brain.b1, BRAIN_HIDDEN) ||
           !validWeights(brain.w2, BRAIN_HIDDEN * 3) || !validWeights(brain.b2, 3)) return null;
-      if (brain.racingLine !== undefined && ![0, 1, 2, 3].includes(brain.racingLine)) return null;
+      if (brain.racingLine !== undefined && (!Number.isInteger(brain.racingLine) || !RACING_LINE_NAMES[brain.racingLine])) return null;
+      if (brain.paceWeights != null && !validWeights(brain.paceWeights, PACE_REGIONS * 3)) return null;
       if (!Array.isArray(brain.crashBook) || brain.crashBook.some((lesson) => !lesson ||
           !Number.isInteger(lesson.progressBin) || (lesson.side !== -1 && lesson.side !== 1) ||
           !Number.isFinite(lesson.front) || !Number.isFinite(lesson.steer) || !Number.isFinite(lesson.brake))) return null;

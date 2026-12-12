@@ -1,8 +1,10 @@
 import { DRIVE } from "./driveParams";
-import type { LineChoice } from "./RacingLine";
+import { RACING_LINE_NAMES, type LineChoice } from "./RacingLine";
 import { CrashBook } from "./CrashMemory";
 
 /** Compact continuous-output network for fast neuroevolution. */
+
+export const PACE_REGIONS = 8;
 
 export class FastBrain {
   w1: Float32Array;
@@ -13,6 +15,8 @@ export class FastBrain {
   readonly hidden: number;
   readonly outSize: number;
   racingLine: LineChoice = 0;
+  /** Track-position features feeding the same three output units as the neural layer. */
+  paceWeights: Float32Array | null = null;
   /** Lessons from crashes — inherited by clones / children. */
   crashBook = new CrashBook();
   private hiddenActs: Float32Array;
@@ -37,15 +41,25 @@ export class FastBrain {
   }
 
   /** outputs: [throttle 0..1, steer -1..1, brake 0..1] */
-  think(input: ArrayLike<number>, out: Float32Array = new Float32Array(this.outSize)): Float32Array {
+  think(input: ArrayLike<number>, out: Float32Array = new Float32Array(this.outSize), progress = 0): Float32Array {
     const h = this.hidden;
     for (let j = 0; j < h; j++) {
       let sum = this.b1[j];
       for (let i = 0; i < this.inSize; i++) sum += (input[i] ?? 0) * this.w1[i * h + j];
       this.hiddenActs[j] = Math.tanh(sum);
     }
+    const phase = progress * PACE_REGIONS;
+    const region = Math.floor(phase) % PACE_REGIONS;
+    const next = (region + 1) % PACE_REGIONS;
+    const blend = phase - Math.floor(phase);
+    const smooth = blend * blend * (3 - 2 * blend);
     for (let k = 0; k < this.outSize; k++) {
       let sum = this.b2[k];
+      if (this.paceWeights) {
+        const a = this.paceWeights[region * this.outSize + k];
+        const b = this.paceWeights[next * this.outSize + k];
+        sum += a + (b - a) * smooth;
+      }
       for (let j = 0; j < h; j++) sum += this.hiddenActs[j] * this.w2[j * this.outSize + k];
       out[k] = Math.tanh(sum);
     }
@@ -131,6 +145,7 @@ export class FastBrain {
     c.b2.set(this.b2);
     c.crashBook = this.crashBook.clone();
     c.racingLine = this.racingLine;
+    c.paceWeights = this.paceWeights?.slice() ?? null;
     return c;
   }
 
@@ -235,6 +250,7 @@ export class FastBrain {
       hidden: this.hidden,
       outSize: this.outSize,
       racingLine: this.racingLine,
+      paceWeights: this.paceWeights ? Array.from(this.paceWeights) : null,
       w1: Array.from(this.w1),
       b1: Array.from(this.b1),
       w2: Array.from(this.w2),
@@ -250,7 +266,8 @@ export class FastBrain {
     b.w2.set(data.w2);
     b.b2.set(data.b2);
     b.crashBook = CrashBook.fromJSON(data.crashBook);
-    b.racingLine = data.racingLine === 1 || data.racingLine === 2 || data.racingLine === 3 ? data.racingLine : 0;
+    b.paceWeights = data.paceWeights ? Float32Array.from(data.paceWeights) : null;
+    b.racingLine = Number.isInteger(data.racingLine) && RACING_LINE_NAMES[data.racingLine] ? data.racingLine : 0;
     return b;
   }
 }
