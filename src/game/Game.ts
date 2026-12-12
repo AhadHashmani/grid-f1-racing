@@ -561,9 +561,13 @@ export class Game {
   }
 
   private syncCarToTrack(car: Car, dt: number) {
-    const target = this.surfacePose(car.position.x, car.position.z, car.yaw, car.lastProgress);
+    const { x, z } = car.position;
+    const target = this.surfacePose(x, z, car.yaw, car.lastProgress);
+    // A wheel near the inside of a tight bend can sample a different part of the ribbon.
+    // Follow the road's forward grade for chassis attitude, keeping axle samples for ride height.
+    if (this.driveTrack) target.pitch = Math.atan(this.driveTrack.roadGradeAt(x, z, car.yaw, car.lastProgress));
     const pose = settleRoadPose(car.groundY, car.pitch, target, dt);
-    const surface = this.driveTrack?.roadHeight(car.position.x, car.position.z, car.lastProgress) ?? target.y;
+    const surface = this.driveTrack?.roadHeight(x, z, car.lastProgress) ?? target.y;
     // On a climb, the suspension can lag the axle pitch but the hull must stay above the road.
     car.groundY = Math.max(surface - 0.025, Math.min(pose.y, surface + 0.10));
     car.pitch = pose.pitch;

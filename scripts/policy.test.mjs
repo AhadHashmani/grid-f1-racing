@@ -353,9 +353,11 @@ test("chase follows the car through the hills on every preset circuit", () => {
           car.yaw = Math.atan2(start.tx + (end.tx - start.tx) * f, start.tz + (end.tz - start.tz) * f);
           const dt = segmentLength / count / car.speed;
           const target = roadPose(x, z, car.yaw, (px, pz) => road.roadHeight(px, pz, progress));
+          target.pitch = Math.atan(road.roadGradeAt(x, z, car.yaw, progress));
           const pose = settleRoadPose(car.position.y, car.pitch, target, previous ? dt : 0);
           car.position.set(x, pose.y, z);
           car.pitch = pose.pitch;
+          assert.ok(Math.abs(car.pitch) < 0.34, `${circuit.name} chassis pitch exceeds the hill grade`);
           const floor = (px, pz) => road.cameraFloor(px, pz, progress);
           camera.update(car, dt, floor);
           const lens = camera.camera.position;

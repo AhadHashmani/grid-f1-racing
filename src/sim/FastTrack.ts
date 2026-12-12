@@ -341,13 +341,17 @@ export class FastTrack {
     return Math.max(0, floor(local), floor(nearest));
   }
 
-  elevationAcceleration(x: number, z: number, yaw: number, progress: number): number {
+  roadGradeAt(x: number, z: number, yaw: number, progress: number): number {
     if (!this.elevation) return 0;
     const surface = this.surfaceProgress(x, z, progress);
     const tangent = this.sampleAtProgress(surface);
     const heading = Math.sin(yaw) * tangent.tx + Math.cos(yaw) * tangent.tz;
     const grade = gradeAt(surface, this.elevation, this.totalLength, 3 / this.totalLength);
-    return -3.6 * grade * heading;
+    return grade * heading;
+  }
+
+  elevationAcceleration(x: number, z: number, yaw: number, progress: number): number {
+    return -3.6 * this.roadGradeAt(x, z, yaw, progress);
   }
 
   /**
