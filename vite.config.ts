@@ -10,6 +10,6 @@ export default defineConfig({
   cacheDir: join(tmpdir(), `grid-vite-${checkout}`),
   optimizeDeps: {
     // Prebundle lazy dependencies without downloading the physics runtime on the home screen.
-    include: ["three", "jolt-physics/wasm"],
+    include: ["three", "three/addons/utils/BufferGeometryUtils.js", "jolt-physics/wasm"],
   },
 });

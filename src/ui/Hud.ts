@@ -38,6 +38,9 @@ export class Hud {
   private gaugeCluster!: HTMLElement;
   private raceTelemetry!: HTMLElement;
   private raceValues!: HTMLElement[];
+  private swarmValues!: HTMLElement[];
+  private sectorReadout!: HTMLElement;
+  private sectorValues!: HTMLElement[];
   private rpmFill!: HTMLElement;
   private gearEl!: HTMLElement;
   private thrBar!: HTMLElement;
@@ -176,6 +179,11 @@ export class Hud {
             <button type="button" data-mode="race" aria-label="Race champion" id="btn-race">Race</button>
           </nav>
           <div class="cockpit-actions top-actions" id="cockpit-actions"></div>
+          <aside class="swarm-timing" aria-label="Swarm timing">
+            <div><span>Best practice</span><strong>—</strong></div>
+            <div><span>Best clean trial</span><strong>—</strong></div>
+            <div><span>Trial success</span><strong>—</strong></div>
+          </aside>
         </div>
         <div class="learn-meter hidden" id="learn-meter">
           <div class="learn-meter-top">
@@ -211,6 +219,13 @@ export class Hud {
         <div><span>Bot speed</span><strong id="race-bot-speed">—</strong></div>
         <div><span>Top speed</span><strong id="race-top-speed">—</strong></div>
         <div><span>Wall touches</span><strong id="race-contacts">0</strong></div>
+        <div><span>Lap distance left</span><strong>—</strong></div>
+        <div><span>Average speed</span><strong>—</strong></div>
+        <div><span>Speed vs bot</span><strong>—</strong></div>
+      </aside>
+      <aside class="race-sectors" aria-label="Your sector times">
+        <span>Your sectors</span>
+        <dl><div><dt>S1</dt><dd>—</dd></div><div><dt>S2</dt><dd>—</dd></div><div><dt>S3</dt><dd>—</dd></div></dl>
       </aside>
       <div class="gauge-cluster hidden" id="gauge-cluster">
         <div class="fpv-frame" aria-hidden="true"></div>
@@ -331,6 +346,9 @@ export class Hud {
     this.gaugeCluster = this.root.querySelector("#gauge-cluster")!;
     this.raceTelemetry = this.root.querySelector("#race-telemetry")!;
     this.raceValues = [...this.raceTelemetry.querySelectorAll("strong")];
+    this.swarmValues = [...this.root.querySelectorAll<HTMLElement>(".swarm-timing strong")];
+    this.sectorReadout = this.root.querySelector(".race-sectors")!;
+    this.sectorValues = [...this.sectorReadout.querySelectorAll<HTMLElement>("dd")];
     this.rpmFill = this.root.querySelector("#rpm-fill")!;
     this.gearEl = this.root.querySelector("#stat-gear")!;
     this.thrBar = this.root.querySelector("#thr-bar")!;
@@ -436,11 +454,27 @@ export class Hud {
   }
 
   updateRaceTelemetry(position: number, sector: number, split: number | null, botSpeed: number, topSpeed: number,
-    contacts: number) {
+    contacts: number, remaining: number, average: number, speedDelta: number) {
     const values = [position === 0 ? "Level" : `${position} / 2`, `${sector} / 3`,
       split === null ? "—" : `${split > 0 ? "+" : ""}${split.toFixed(2)} s`,
-      `${Math.round(botSpeed * 3.6)} km/h`, `${Math.round(topSpeed * 3.6)} km/h`, String(contacts)];
+      `${Math.round(botSpeed * 3.6)} km/h`, `${Math.round(topSpeed * 3.6)} km/h`, String(contacts),
+      `${Math.round(remaining)} m`, `${Math.round(average * 3.6)} km/h`,
+      `${speedDelta > 0.14 ? "+" : ""}${Math.round(speedDelta * 3.6)} km/h`];
     this.raceValues.forEach((node, i) => { if (node.textContent !== values[i]) node.textContent = values[i]; });
+  }
+
+  updateSectors(splits: readonly number[]) {
+    this.sectorValues.forEach((node, i) => {
+      const split = splits[i];
+      const label = split === undefined ? "—" : `${(split - (splits[i - 1] ?? 0)).toFixed(2)} s`;
+      if (node.textContent !== label) node.textContent = label;
+    });
+  }
+
+  updateSwarmTiming(practice: number, best: number | null, clean: number, trials: number) {
+    const values = [Number.isFinite(practice) ? `${practice.toFixed(2)} s` : "—",
+      best === null ? "—" : `${best.toFixed(2)} s`, trials ? `${clean} / ${trials}` : "—"];
+    this.swarmValues.forEach((node, i) => { if (node.textContent !== values[i]) node.textContent = values[i]; });
   }
 
   updateStats(opts: {
@@ -592,8 +626,8 @@ export class Hud {
     }
     this.resultPanel.classList.toggle("report-panel", !!body);
     this.resultPanel.replaceChildren(heading, body ?? explanation, buttons);
-    body?.querySelector(".report-grid")?.addEventListener("focusin", () => this.onAction?.("hold-report"));
-    body?.querySelector(".report-grid")?.addEventListener("scroll", () => this.onAction?.("hold-report"), { passive: true });
+    body?.addEventListener("focusin", () => this.onAction?.("hold-report"));
+    body?.addEventListener("scroll", () => this.onAction?.("hold-report"), { capture: true, passive: true });
     this.homePanel.hidden = true;
     this.circuitsPanel.hidden = true;
     this.resultPanel.hidden = false;

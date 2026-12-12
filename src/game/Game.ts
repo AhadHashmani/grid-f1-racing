@@ -849,7 +849,7 @@ export class Game {
     }
 
     const lead = agents[leader];
-    if (lead?.alive) {
+    if (lead?.alive && this.frameCount % 2 === 0) {
       const reading = lead.telemetry;
       const y = this.track.heightAtProgress(reading.progress);
       this.sensorRays.update(reading.x, y + 0.35, reading.z, reading.yaw, reading.input, (x, z) => {
@@ -857,7 +857,7 @@ export class Game {
         return this.track.heightAtProgress(progress) + 0.35;
       });
       this.sensorRays.setVisible(true);
-    } else {
+    } else if (!lead?.alive) {
       this.sensorRays.setVisible(false);
     }
     if (lead && this.frameCount % 6 === 0) this.hud.trainingLab.update(trainer, lead, leader, this.watchCoach);
@@ -906,7 +906,7 @@ export class Game {
       this.updateRace(dt);
     }
 
-    this.updateHud();
+    if (this.mode !== "train" || this.frameCount % 4 === 0) this.updateHud();
     const activeCamera = this.mode === "edit" ? this.editor.camera : this.chase.camera;
     this.sky.position.copy(activeCamera.position);
     this.renderer.render(this.scene, activeCamera);
@@ -929,8 +929,8 @@ export class Game {
     this.trainingAccumulator = Math.min(0.15, this.trainingAccumulator + dt * speed);
     const steps = Math.min(speed === 4 ? 8 : 3, Math.floor(this.trainingAccumulator / POLICY_STEP_SECONDS));
     if (steps === 0) return;
-    this.trainingAccumulator -= steps * POLICY_STEP_SECONDS;
-    this.trainer.liveStep(steps);
+    const { stepped } = this.trainer.liveStep(steps, performance.now() + 7);
+    this.trainingAccumulator -= stepped * POLICY_STEP_SECONDS;
     this.sessionTime = session.elapsed;
     this.syncVisualFromFast();
 
@@ -1106,11 +1106,19 @@ export class Game {
       gap = this.lightsPhase ? 0 : (progressAt(race.player.state) - progressAt(race.rival.state)) * track.totalLength;
       const player = race.player.state;
       const rival = race.rival.state;
+      this.hud.updateSectors(player.sectorTimes);
       const sharedSector = Math.min(player.sectorTimes.length, rival.sectorTimes.length) - 1;
       const split = sharedSector < 0 ? null : player.sectorTimes[sharedSector] - rival.sectorTimes[sharedSector];
       this.hud.updateRaceTelemetry(Math.abs(gap) < 1.5 ? 0 : gap > 0 ? 1 : 2,
         Math.min(3, player.sectorTimes.length + 1), split, this.lightsPhase ? 0 : rival.speed,
-        this.lightsPhase ? 0 : player.topSpeed, this.raceImpacts);
+        this.lightsPhase ? 0 : player.topSpeed, this.raceImpacts,
+        player.laps > 0 ? 0 : (1 - player.progress) * track.totalLength,
+        player.distanceDriven / Math.max(this.sessionTime, POLICY_STEP_SECONDS),
+        this.lightsPhase ? 0 : player.speed - rival.speed);
+    }
+    if (training && trainer?.observation) {
+      const practice = trainer.observation.drivers.reduce((best, car) => Math.min(best, car.bestTime ?? Infinity), Infinity);
+      this.hud.updateSwarmTiming(practice, trainer.bestCrossingTime, trainer.paceCleanTrials, trainer.paceTrials);
     }
     this.hud.updateStats({
       generation: this.trainer.generation,

@@ -63,6 +63,68 @@ export function trainingReport(trainer: FastTrainer) {
   const countdown = document.createElement("p");
   countdown.className = "report-countdown";
   countdown.id = "report-countdown";
-  report.append(source, overview, grid, note, countdown);
+  const view = document.createElement("div");
+  view.className = "report-view";
+  view.innerHTML = `<label>Report view <select aria-label="Report view">
+    <option value="standings">Standings</option><option value="drivers">Driver detail</option>
+    <option value="trials">Timed trials</option><option value="session">Session totals</option>
+  </select></label>`;
+  const detail = document.createElement("div");
+  detail.className = "report-grid";
+  detail.tabIndex = 0;
+  detail.setAttribute("role", "region");
+  detail.setAttribute("aria-label", "Report details");
+  detail.hidden = true;
+
+  function table(headers: string[], records: (string | number)[][], name: string) {
+    const table = document.createElement("table");
+    table.setAttribute("aria-label", name);
+    const header = table.createTHead().insertRow();
+    headers.forEach((label) => {
+      const field = document.createElement("th");
+      field.scope = "col";
+      field.textContent = label;
+      header.append(field);
+    });
+    const body = table.createTBody();
+    records.forEach((record) => {
+      const row = body.insertRow();
+      record.forEach((value) => { row.insertCell().textContent = String(value); });
+    });
+    detail.replaceChildren(table);
+  }
+  const time = (seconds: number | null) => seconds === null ? "—" : `${seconds.toFixed(2)} s`;
+  const lines = ["Centre", "Balanced", "Wide", "Tight"];
+  view.querySelector("select")!.addEventListener("change", (event) => {
+    const selected = (event.target as HTMLSelectElement).value;
+    grid.hidden = selected !== "standings";
+    detail.hidden = !grid.hidden;
+    note.hidden = grid.hidden;
+    detail.scrollTop = 0;
+    if (selected === "drivers") {
+      table(["Driver", "Tries", "Avg lap", "Top km/h", "Lessons"], drivers.map((driver) => [
+        `${driver.coach ? "Coach" : "Learner"} ${driver.id}`, driver.attempts,
+        time(driver.cleanLaps ? driver.lapTimeTotal / driver.cleanLaps : null),
+        Math.round(driver.topSpeed * 3.6), driver.lessons,
+      ]), "Per-driver attempts, speed and lessons");
+    } else if (selected === "trials") {
+      table(["Trial", "Line", "Lap", "S1", "S2", "S3"], trainer.paceResults.map((run, i) => [
+        `${i + 1}${run.personalBest ? " ↑" : ""}`, lines[run.line], time(run.time),
+        ...[0, 1, 2].map((sector) => time(run.sectors[sector] ?? null)),
+      ]), "Clean lap and sector times for each timed trial");
+    } else if (selected === "session") {
+      const covered = drivers.filter((driver) => driver.cleanLaps > 0).length;
+      table(["Measure", "Result"], [
+        ["Drivers with a lap", `${covered} / ${drivers.length}`],
+        ["Clean practice laps", session.cleanLaps],
+        ["Clean timed trials", `${trainer.paceCleanTrials} / ${trainer.paceTrials}`],
+        ["Coach examples used by candidates", trainer.imitationSamples.toLocaleString()],
+        ["Learning steps in the swarm", drivers.reduce((sum, driver) => sum + driver.updates, 0).toLocaleString()],
+        ["Saved crash lessons across drivers", drivers.reduce((sum, driver) => sum + driver.lessons, 0)],
+        ...session.sectorCrashes.map((count, index) => [`Wall hits in sector ${index + 1}`, count]),
+      ], "Session totals");
+    }
+  });
+  report.append(source, overview, view, grid, detail, note, countdown);
   return report;
 }

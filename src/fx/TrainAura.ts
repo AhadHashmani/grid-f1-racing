@@ -1,107 +1,66 @@
 import * as THREE from "three";
 
-/** Soft neon rings + trail ribbons under the training swarm. */
+/** One batched ring layer and a trail for the focused car. */
 export class TrainAura {
-  group = new THREE.Group();
-  private rings: THREE.Mesh[] = [];
-  private trails: THREE.Line[] = [];
-  private trailHist: THREE.Vector3[][] = [];
-  private readonly histLen = 14;
+  readonly group = new THREE.Group();
+  private readonly rings: THREE.InstancedMesh;
+  private readonly trail: THREE.Line;
+  private readonly points = new Float32Array(14 * 3);
+  private readonly matrix = new THREE.Object3D();
+  private readonly color = new THREE.Color();
+  private focus = -1;
+  private samples = 0;
 
-  private capacity: number;
-
-  constructor(capacity = 64) {
-    this.capacity = capacity;
-    const ringGeo = new THREE.RingGeometry(0.55, 0.85, 24);
-    const trailGeo = new THREE.BufferGeometry();
-    for (let i = 0; i < capacity; i++) {
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: 0x00d2be,
-        transparent: true,
-        opacity: 0.55,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.visible = false;
-      this.rings.push(ring);
-      this.group.add(ring);
-
-      const positions = new Float32Array(this.histLen * 3);
-      const geo = trailGeo.clone();
-      geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      const lineMat = new THREE.LineBasicMaterial({
-        color: 0x00d2be,
-        transparent: true,
-        opacity: 0.45,
-        depthWrite: false,
-      });
-      const line = new THREE.Line(geo, lineMat);
-      line.visible = false;
-      this.trails.push(line);
-      this.group.add(line);
-      this.trailHist.push([]);
-    }
+  constructor(capacity: number) {
+    const ring = new THREE.RingGeometry(0.78, 1.03, 20).rotateX(-Math.PI / 2);
+    this.rings = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({
+      side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false,
+    }), capacity);
+    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.rings.frustumCulled = false;
+    this.trail = new THREE.Line(new THREE.BufferGeometry().setAttribute("position",
+      new THREE.BufferAttribute(this.points, 3).setUsage(THREE.DynamicDrawUsage)),
+    new THREE.LineBasicMaterial({ color: 0x75ded1, transparent: true, opacity: 0.65, depthWrite: false }));
+    this.trail.frustumCulled = false;
+    this.group.add(this.rings, this.trail);
+    this.clear();
   }
 
-  setVisible(v: boolean) {
-    this.group.visible = v;
-  }
+  setVisible(visible: boolean) { this.group.visible = visible; }
 
-  /**
-   * @param fitness 0..1 relative ranking for color
-   */
-  updateCar(
-    i: number,
-    x: number,
-    y: number,
-    z: number,
-    alive: boolean,
-    isLeader: boolean,
-    fitness: number,
-  ) {
-    if (i >= this.capacity) return;
-    const ring = this.rings[i];
-    const trail = this.trails[i];
-    if (!alive) {
-      ring.visible = false;
-      trail.visible = false;
-      this.trailHist[i].length = 0;
+  updateCar(i: number, x: number, y: number, z: number, alive: boolean, isLeader: boolean, fitness: number) {
+    if (i >= this.rings.instanceMatrix.count) return;
+    this.rings.count = Math.max(this.rings.count, i + 1);
+    this.matrix.position.set(x, y + 0.08, z);
+    this.matrix.scale.setScalar(alive ? isLeader ? 1.45 : 0.85 : 0);
+    this.matrix.updateMatrix();
+    this.rings.setMatrixAt(i, this.matrix.matrix);
+    this.rings.setColorAt(i, this.color.setHex(isLeader ? 0x8fffee : fitness > 0.65 ? 0x8fadd0 : 0xe3a16a));
+    this.rings.instanceMatrix.needsUpdate = true;
+    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    if (!isLeader) {
+      if (this.focus === i) this.clearTrail();
       return;
     }
-    ring.visible = true;
-    ring.position.set(x, y + 0.04, z);
-    const scale = isLeader ? 1.35 : 0.75 + fitness * 0.4;
-    ring.scale.setScalar(scale);
-    const mat = ring.material as THREE.MeshBasicMaterial;
-    mat.color.setHSL(0.48 - fitness * 0.48, 0.9, isLeader ? 0.55 : 0.42);
-    mat.opacity = isLeader ? 0.85 : 0.35 + fitness * 0.35;
+    const tail = Math.max(0, (this.samples - 1) * 3);
+    if (this.focus !== i || Math.hypot(this.points[tail] - x, this.points[tail + 2] - z) > 10) this.clearTrail();
+    this.focus = i;
+    if (this.samples === 14) this.points.copyWithin(0, 3);
+    else this.samples++;
+    this.points.set([x, y + 0.17, z], (this.samples - 1) * 3);
+    this.trail.geometry.setDrawRange(0, this.samples);
+    this.trail.geometry.attributes.position.needsUpdate = true;
+    this.trail.visible = this.samples > 1;
+  }
 
-    const hist = this.trailHist[i];
-    hist.push(new THREE.Vector3(x, y + 0.2, z));
-    if (hist.length > this.histLen) hist.shift();
-    const pos = trail.geometry.attributes.position as THREE.BufferAttribute;
-    for (let h = 0; h < this.histLen; h++) {
-      const p = hist[Math.min(h, hist.length - 1)] ?? hist[0];
-      if (!p) {
-        pos.setXYZ(h, x, y, z);
-      } else {
-        pos.setXYZ(h, p.x, p.y, p.z);
-      }
-    }
-    pos.needsUpdate = true;
-    trail.visible = hist.length > 2;
-    const lm = trail.material as THREE.LineBasicMaterial;
-    lm.color.copy(mat.color);
-    lm.opacity = isLeader ? 0.7 : 0.3;
+  private clearTrail() {
+    this.focus = -1;
+    this.samples = 0;
+    this.trail.visible = false;
   }
 
   clear() {
-    for (let i = 0; i < this.capacity; i++) {
-      this.rings[i].visible = false;
-      this.trails[i].visible = false;
-      this.trailHist[i].length = 0;
-    }
+    this.rings.count = 0;
+    this.clearTrail();
   }
 }

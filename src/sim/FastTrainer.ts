@@ -21,6 +21,7 @@ export type LapState = {
   lastThrottle: number;
   lastBrake: number;
   topSpeed: number;
+  distanceDriven: number;
   peakDeceleration: number;
   sectorTimes: number[];
   crashed: boolean;
@@ -99,6 +100,7 @@ export class FastTrainer {
   private paceSearchDone = false;
   private incumbent: FastBrain | null = null;
   private preciseChampionTime = Infinity;
+  readonly paceResults: { line: LineChoice; time: number | null; personalBest: boolean; sectors: number[] }[] = [];
   paceTrials = 0;
   paceCleanTrials = 0;
   paceBaseline: number | null = null;
@@ -214,6 +216,7 @@ export class FastTrainer {
       lastThrottle: 0,
       lastBrake: 0,
       topSpeed: speed,
+      distanceDriven: 0,
       peakDeceleration: 0,
       sectorTimes: [],
       crashed: false,
@@ -271,6 +274,7 @@ export class FastTrainer {
     this.paceSearchDone = false;
     this.incumbent = null;
     this.preciseChampionTime = Infinity;
+    this.paceResults.length = 0;
     this.paceTrials = 0;
     this.paceCleanTrials = 0;
     this.paceBaseline = null;
@@ -447,9 +451,11 @@ export class FastTrainer {
         if (done) return;
         frame += 1;
         const before = state.progress;
+        const { x, z } = state;
         const { throttle, steer, brake } = readControls();
         this.integrate(state, POLICY_STEP_SECONDS, throttle, steer * steerAuthority(state.speed), brake, frame,
           null, recoverOnContact);
+        state.distanceDriven += Math.hypot(state.x - x, state.z - z);
         const threshold = (state.sectorTimes.length + 1) / 3;
         if (threshold < 1 && before < threshold && state.progress >= threshold && state.progress - before < 0.1) {
           const fraction = (threshold - before) / (state.progress - before);
@@ -855,8 +861,11 @@ export class FastTrainer {
       lap.step();
       yield;
     }
+    const time = lap.state.wallContacts === 0 ? lap.crossingTime : null;
     this.paceTrials++;
-    if (lap.crossingTime !== null && lap.state.wallContacts === 0) this.paceCleanTrials++;
+    if (time !== null) this.paceCleanTrials++;
+    this.paceResults.push({ line: brain.racingLine, time, personalBest: time !== null && time < this.preciseChampionTime,
+      sectors: lap.state.sectorTimes.map((time, i, splits) => time - (splits[i - 1] ?? 0)) });
     this.considerLap(lap, null);
   }
 

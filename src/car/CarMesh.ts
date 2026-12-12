@@ -1,33 +1,33 @@
 import * as THREE from "three";
 
-/** Lightweight mesh for training swarms — fewer draws, no shadows. */
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+/** Bake the swarm car into one draw, with contrasting tires and aero. */
 export function createSimpleCarMesh(color = 0xe10600): THREE.Group {
+  const parts: THREE.BufferGeometry[] = [];
+  const paint = (geometry: THREE.BufferGeometry, tint: number) => {
+    const rgb = new THREE.Color(tint);
+    const colors = new Float32Array(geometry.attributes.position.count * 3);
+    for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i);
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    parts.push(geometry);
+  };
+  const box = (w: number, h: number, l: number, x: number, y: number, z: number, tint: number) =>
+    paint(new THREE.BoxGeometry(w, h, l).translate(x, y, z), tint);
+  box(0.85, 0.28, 2, 0, 0.26, 0, color);
+  box(0.48, 0.2, 0.55, 0, 0.46, -0.05, 0x111318);
+  box(1.4, 0.05, 0.22, 0, 0.68, -1.15, 0xe8ecf2);
+  paint(new THREE.ConeGeometry(0.22, 1.1, 6).rotateX(Math.PI / 2).translate(0, 0.22, 1.55), color);
+  box(1.7, 0.04, 0.28, 0, 0.1, 2, 0xe8ecf2);
+  for (const x of [-0.76, 0.76]) {
+    for (const z of [-1.15, 1.2]) {
+      paint(new THREE.CylinderGeometry(0.31, 0.31, 0.32, 8).rotateZ(Math.PI / 2).translate(x, 0.31, z), 0x15171a);
+    }
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  parts.forEach((part) => part.dispose());
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x111318 });
-  const wingMat = new THREE.MeshLambertMaterial({ color: 0xe8ecf2 });
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.28, 2.0), bodyMat);
-  body.position.y = 0.26;
-  group.add(body);
-
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.2, 0.55), darkMat);
-  cabin.position.set(0, 0.46, -0.05);
-  group.add(cabin);
-
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.22), wingMat);
-  wing.position.set(0, 0.68, -1.15);
-  group.add(wing);
-
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.1, 6), bodyMat);
-  nose.rotation.x = -Math.PI / 2;
-  nose.position.set(0, 0.22, 1.55);
-  group.add(nose);
-
-  const fw = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.04, 0.28), wingMat);
-  fw.position.set(0, 0.1, 2.0);
-  group.add(fw);
-
+  group.add(mesh);
   group.scale.setScalar(1.05);
   return group;
 }

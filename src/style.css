@@ -1188,3 +1188,48 @@ canvas {
   .report-grid table { font-size: 0.75rem; }
   .report-grid th, .report-grid td { padding-inline: 0.22rem; }
 }
+
+.swarm-timing {
+  display: none;
+  width: 100%;
+  padding: .55rem .65rem;
+  gap: .45rem .85rem;
+  background: #111821;
+  border-bottom: 1px solid #4c5f72;
+  font-variant-numeric: tabular-nums;
+}
+.mode-train .swarm-timing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.swarm-timing span { display: block; color: #bcc8d6; font-size: .75rem; }
+.swarm-timing strong { font: 600 1.25rem var(--font-display); color: #a5e6d8; }
+.lab-vehicle { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; padding-block: .35rem; border-bottom: 1px solid #354150; }
+.lab-vehicle dt { color: #c5ceda; font-size: .72rem; }
+.lab-vehicle dd { margin: .15rem 0 0; color: #a5e6d8; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.report-view { margin: .35rem 0 .45rem; font-size: .8rem; }
+.report-view select { margin-left: .4rem; padding: .25rem; color: #ecf0f5; background: #222d39; border: 1px solid #526173; font: inherit; }
+.report-grid[hidden] { display: none; }
+@media (max-width: 700px) {
+  .report-grid { max-height: 29dvh; }
+  .race-telemetry { bottom: 11.4rem; }
+  .swarm-timing { padding-block: .35rem; }
+  .swarm-timing strong { font-size: 1.03rem; }
+}
+
+.race-sectors { display: none; }
+@media (min-width: 1024px) {
+  .mode-race .race-sectors {
+    position: absolute;
+    display: block;
+    right: 1.25rem;
+    bottom: 1rem;
+    min-width: 13rem;
+    background: #111821;
+    border-top: 1px solid #526173;
+    padding: .55rem .65rem;
+    font-size: .75rem;
+    color: #bcc8d6;
+    font-variant-numeric: tabular-nums;
+  }
+  .race-sectors dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: .65rem; margin-top: .35rem; }
+  .race-sectors dl div { display: flex; align-items: baseline; gap: .35rem; }
+  .race-sectors dd { margin: 0; color: #e8eef5; }
+}

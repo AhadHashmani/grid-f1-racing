@@ -1,75 +1,43 @@
 import * as THREE from "three";
 import { DRIVE } from "../sim/driveParams";
 
-/** Draws raycast beams for the training leader so learning is visible. */
+/** Current sensor readings in a single line-segment draw. */
 export class SensorRays {
-  group = new THREE.Group();
-  private lines: THREE.Line[] = [];
+  readonly group = new THREE.Group();
+  private readonly positions: THREE.BufferAttribute;
+  private readonly colors: THREE.BufferAttribute;
+  private readonly color = new THREE.Color();
   private readonly rayCount: number;
 
   constructor(rayCount = DRIVE.rayCount) {
     this.rayCount = rayCount;
-    for (let i = 0; i < rayCount; i++) {
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3(0, 0, 1),
-      ]);
-      const mat = new THREE.LineBasicMaterial({
-        color: i === Math.floor(rayCount / 2) ? 0xfff066 : 0x66ffe0,
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-        linewidth: 2,
-      });
-      const line = new THREE.Line(geo, mat);
-      line.frustumCulled = false;
-      this.lines.push(line);
-      this.group.add(line);
-    }
+    this.positions = new THREE.BufferAttribute(new Float32Array(rayCount * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    this.colors = new THREE.BufferAttribute(new Float32Array(rayCount * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    const geometry = new THREE.BufferGeometry().setAttribute("position", this.positions).setAttribute("color", this.colors);
+    const mesh = new THREE.LineSegments(geometry,
+      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.78, depthWrite: false }));
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
     this.group.visible = false;
   }
 
-  setVisible(v: boolean) {
-    this.group.visible = v;
-  }
+  setVisible(visible: boolean) { this.group.visible = visible; }
 
-  /**
-   * @param distances normalized 0..1 clearances (same as network inputs)
-   * @param maxRange world units matching the trainer raycast
-   */
-  update(
-    x: number,
-    y: number,
-    z: number,
-    yaw: number,
-    distances: ArrayLike<number>,
-    heightAt: (x: number, z: number) => number,
-  ) {
-    const spread = DRIVE.raySpread;
+  update(x: number, y: number, z: number, yaw: number, distances: ArrayLike<number>,
+    heightAt: (x: number, z: number) => number) {
     for (let i = 0; i < this.rayCount; i++) {
-      const t = i / (this.rayCount - 1);
-      const rel = spread / 2 - spread * t;
-      const ang = yaw + rel;
-      const len = 0.45 + (distances[i] ?? 0) * (DRIVE.rayRange - 0.45);
-      const endX = x + Math.sin(ang) * len;
-      const endZ = z + Math.cos(ang) * len;
-      const line = this.lines[i];
-      const pos = line.geometry.attributes.position as THREE.BufferAttribute;
-      pos.setXYZ(0, x, y, z);
-      pos.setXYZ(1, endX, heightAt(endX, endZ), endZ);
-      pos.needsUpdate = true;
-      const mat = line.material as THREE.LineBasicMaterial;
-      const d = distances[i] ?? 1;
-      // Red = wall close — makes barrier sensing obvious during training
-      mat.color.setHex(d < 0.22 ? 0xe10600 : d < 0.45 ? 0xff8700 : 0x00d2be);
-      mat.opacity = d < 0.35 ? 0.95 : 0.75;
+      const angle = yaw + DRIVE.raySpread * (0.5 - i / (this.rayCount - 1));
+      const distance = distances[i] ?? 0;
+      const len = 0.45 + distance * (DRIVE.rayRange - 0.45);
+      const endX = x + Math.sin(angle) * len;
+      const endZ = z + Math.cos(angle) * len;
+      this.positions.setXYZ(i * 2, x, y, z);
+      this.positions.setXYZ(i * 2 + 1, endX, heightAt(endX, endZ), endZ);
+      const { r, g, b } = this.color.setHex(distance < 0.22 ? 0xff6154 : distance < 0.45 ? 0xf3bd6e : 0x7fe1d1);
+      this.colors.setXYZ(i * 2, r, g, b);
+      this.colors.setXYZ(i * 2 + 1, r, g, b);
     }
-  }
-
-  dispose() {
-    for (const line of this.lines) {
-      line.geometry.dispose();
-      (line.material as THREE.Material).dispose();
-    }
+    this.positions.needsUpdate = true;
+    this.colors.needsUpdate = true;
   }
 }

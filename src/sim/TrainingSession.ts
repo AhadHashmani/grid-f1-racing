@@ -8,6 +8,8 @@ export type DriverRun = {
   crashes: number;
   cleanLaps: number;
   bestTime: number | null;
+  lapTimeTotal: number;
+  topSpeed: number;
   progress: number;
   lessons: number;
   updates: number;
@@ -28,6 +30,7 @@ export class TrainingSession {
   elapsed = 0;
   cleanLaps = 0;
   crashCount = 0;
+  readonly sectorCrashes = [0, 0, 0];
 
   constructor(agents: readonly AgentState[], length: number) {
     this.lapWindow = length / (DRIVE.maxSpeed * 0.88) + 2;
@@ -38,6 +41,8 @@ export class TrainingSession {
       crashes: 0,
       cleanLaps: 0,
       bestTime: null,
+      lapTimeTotal: 0,
+      topSpeed: 0,
       progress: 0,
       lessons: 0,
       updates: 0,
@@ -56,10 +61,12 @@ export class TrainingSession {
 
   record(run: DriverRun, agent: AgentState, previousLaps: number, previouslyAlive: boolean, checkpoints: number) {
     run.progress = Math.max(run.progress, Math.min(0.99, agent.checkpoint / checkpoints), agent.laps > 0 ? 1 : 0);
+    run.topSpeed = Math.max(run.topSpeed, agent.topSpeed);
     run.lessons = agent.brain.crashBook.lessons.length;
     if (previouslyAlive && agent.telemetry.imitated) run.updates++;
     if (agent.laps > previousLaps) {
       const time = this.elapsed - run.lapStarted;
+      run.lapTimeTotal += time;
       run.bestTime = Math.min(run.bestTime ?? Infinity, time);
       run.lapStarted = this.elapsed;
       run.cleanLaps++;
@@ -70,6 +77,7 @@ export class TrainingSession {
     if (!agent.lastContact) return;
     run.crashes++;
     this.crashCount++;
+    this.sectorCrashes[Math.min(2, Math.floor(agent.progress * 3))]++;
     this.crashes.push({ ...agent.lastContact, time: this.elapsed, driver: run.id, progress: agent.progress });
     if (this.crashes.length > 64) this.crashes.shift();
   }

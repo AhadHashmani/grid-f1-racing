@@ -21,6 +21,7 @@ export class TrainingLab {
   private readonly toggle: HTMLButtonElement;
   private readonly driverStats: HTMLElement;
   private readonly incident: HTMLElement;
+  private readonly vehicle: HTMLElement[];
 
   constructor(parent: HTMLElement) {
     this.node = document.createElement("aside");
@@ -43,6 +44,11 @@ export class TrainingLab {
           </div>
           <p class="lab-driver-stats" id="lab-driver-stats"></p>
           <p class="lab-incident" id="lab-incident"></p>
+          <dl class="lab-vehicle">
+            <div><dt>Car speed</dt><dd>—</dd></div>
+            <div><dt>Forward clearance</dt><dd>—</dd></div>
+            <div><dt>Coach blend</dt><dd>—</dd></div>
+          </dl>
           <div class="lab-label">21 wall sensors <span>Near wall → Clear</span></div>
           <div class="lab-rays" aria-label="Wall sensor distances">${'<span></span>'.repeat(DRIVE.rayCount)}</div>
           <div class="lab-features">${featureNames.map((name) => `<span>${name} <b>—</b></span>`).join("")}</div>
@@ -65,6 +71,7 @@ export class TrainingLab {
     this.toggle = this.node.querySelector("button")!;
     this.driverStats = this.node.querySelector("#lab-driver-stats")!;
     this.incident = this.node.querySelector("#lab-incident")!;
+    this.vehicle = [...this.node.querySelectorAll<HTMLElement>(".lab-vehicle dd")];
   }
 
   show(visible: boolean) {
@@ -97,6 +104,10 @@ export class TrainingLab {
     } else if (this.incident.textContent) this.incident.textContent = "";
     this.toggle.textContent = watchCoach ? "Watch a learner" : "Watch a coach";
     if (!this.node.querySelector("details")?.open) return;
+    const clearance = live.input[Math.floor(DRIVE.rayCount / 2)];
+    const vehicle = [`${Math.round(agent.speed * 3.6)} km/h`,
+      `${(0.45 + clearance * (DRIVE.rayRange - 0.45)).toFixed(1)} m`, `${Math.round(live.coachBlend * 100)}%`];
+    this.vehicle.forEach((node, i) => { if (node.textContent !== vehicle[i]) node.textContent = vehicle[i]; });
     this.rays.forEach((bar, i) => {
       const value = live.input[i];
       bar.style.setProperty("--clearance", `${Math.max(9, value * 100)}%`);

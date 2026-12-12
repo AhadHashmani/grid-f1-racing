@@ -97,19 +97,25 @@ export class Trainer {
   }
 
   /** Advance the visible swarm and report the first validated policy for the current circuit. */
-  liveStep(steps = 4) {
+  liveStep(steps = 4, deadline = Infinity) {
     const fast = this.fast;
     let generationDone = false;
     const previousTime = this.bestLapTime;
+    let stepped = 0;
     if (fast) {
       const alreadyObserved = fast.observationDone;
-      for (let i = 0; i < steps && !generationDone && !fast.observationDone; i++) generationDone = fast.liveStep().generationDone;
+      while (stepped < steps && !generationDone && !fast.observationDone &&
+          (stepped === 0 || performance.now() < deadline)) {
+        generationDone = fast.liveStep().generationDone;
+        stepped++;
+      }
       this.syncStats();
       if (fast.observationDone && !alreadyObserved) this.persist(true);
       else if (!fast.observation && this.bestLapTime !== previousTime) this.persist();
     }
     return {
       generation: this.generation,
+      stepped,
       generationDone,
       justValidated: previousTime === null && this.bestLapTime !== null,
     };

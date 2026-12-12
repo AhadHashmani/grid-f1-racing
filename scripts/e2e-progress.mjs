@@ -92,6 +92,8 @@ try {
   const wallSensors = page.getByText("21 wall sensors", { exact: false });
   if (!(await wallSensors.isVisible())) await labToggle.click();
   await wallSensors.waitFor();
+  await page.getByText("Forward clearance", { exact: true }).waitFor();
+  await page.getByText("Trial success", { exact: true }).waitFor();
   assert.equal(await page.locator(".lab-rays span").count(), 21);
   assert.equal(await page.locator(".lab-features b").count(), 7);
   assert.equal(await page.locator(".lab-neurons span").count(), 24);
@@ -143,6 +145,14 @@ try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.screenshot({ path: `${process.env.GRID_SCREENSHOTS}/training-report-desktop.png` });
   }
+  const view = report.getByRole("combobox", { name: "Report view" });
+  await view.selectOption("drivers");
+  assert.equal(await report.getByRole("table", { name: /Per-driver/ }).locator("tbody tr").count(), training.drivers.length);
+  await view.selectOption("trials");
+  assert.equal(await report.getByRole("table", { name: /each timed trial/ }).locator("tbody tr").count(), training.paceTrials);
+  await view.selectOption("session");
+  await report.getByText("Wall hits in sector 3").waitFor();
+  await view.selectOption("standings");
   await report.getByRole("button", { name: "Race champion" }).click();
   await page.locator(".mode-race").waitFor();
   console.log("OK  Live crashes, coach corrections, full practice window, and ranked training report");
@@ -165,6 +175,9 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 });
   const hud = page.getByRole("complementary", { name: "Driver telemetry" });
   await hud.getByText("Split vs bot").waitFor();
+  await hud.getByText("Lap distance left").waitFor();
+  await hud.getByText("Average speed").waitFor();
+  await page.getByRole("complementary", { name: "Your sector times" }).waitFor();
   await page.keyboard.down("ArrowUp");
   try {
     await page.waitForFunction(() => window.__grid.raceSnapshot()?.contacts > 0);
