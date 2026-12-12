@@ -929,7 +929,9 @@ export class Game {
     this.trainingAccumulator = Math.min(0.15, this.trainingAccumulator + dt * speed);
     const steps = Math.min(speed === 4 ? 8 : 3, Math.floor(this.trainingAccumulator / POLICY_STEP_SECONDS));
     if (steps === 0) return;
-    const { stepped } = this.trainer.liveStep(steps, performance.now() + 7);
+    // Timed candidate evaluations do extra work alongside every swarm tick.
+    const deadline = this.trainer.fast?.chasingBestTime ? performance.now() + 12 : Infinity;
+    const { stepped } = this.trainer.liveStep(steps, deadline);
     this.trainingAccumulator -= stepped * POLICY_STEP_SECONDS;
     this.sessionTime = session.elapsed;
     this.syncVisualFromFast();
