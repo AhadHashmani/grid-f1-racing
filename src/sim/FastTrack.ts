@@ -54,6 +54,7 @@ export class FastTrack {
   private snz = new Float64Array(0);
   private sdist = new Float64Array(0);
   private sampleProgress = new Float64Array(0);
+  private readonly progressIndex = new Uint16Array(2048);
   private grid = new Map<number, Int32Array>();
   private cell = 8;
 
@@ -131,6 +132,13 @@ export class FastTrack {
     }
     this.totalLength = dist;
     this.sampleProgress = this.sdist.map((distance) => distance / Math.max(dist, 1));
+    // Spline samples have uniform parameter steps, but vary widely in arc length.
+    let sample = 0;
+    for (let bin = 0; bin < this.progressIndex.length; bin++) {
+      const progress = bin / this.progressIndex.length;
+      while (sample + 1 < lenTotal && this.sampleProgress[sample + 1] <= progress) sample++;
+      this.progressIndex[bin] = sample;
+    }
   }
 
   private cellKey(cx: number, cz: number): number {
@@ -164,7 +172,7 @@ export class FastTrack {
 
     if (preferProgress != null && n > 8) {
       const wrappedP = ((preferProgress % 1) + 1) % 1;
-      const center = Math.floor(wrappedP * n) % n;
+      const center = this.progressIndex[Math.floor(wrappedP * this.progressIndex.length)];
       const radius = Math.max(14, Math.floor(n * 0.1));
       let i = (center - radius + n) % n;
       for (let k = -radius; k <= radius; k++) {

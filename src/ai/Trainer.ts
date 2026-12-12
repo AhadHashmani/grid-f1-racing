@@ -7,8 +7,8 @@ import type { ElevationProfile } from "../track/elevation";
 import type { ControlPoint } from "../track/Track";
 
 // A lap qualified under the prior physics must earn a new checkpoint on this build.
-const SAVE_KEY = "grid-f1-policy-v4";
-const PREVIOUS_SAVE_KEY = "grid-f1-policy-v3";
+const SAVE_KEY = "grid-f1-policy-v5";
+const PREVIOUS_SAVE_KEY = "grid-f1-policy-v4";
 
 type ChampionSave = {
   brain: ReturnType<FastBrain["toJSON"]>;

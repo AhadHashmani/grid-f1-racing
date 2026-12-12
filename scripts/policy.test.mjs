@@ -408,3 +408,58 @@ test("an unqualified session stops at the three-lap time limit", () => {
   simulation.liveStep();
   assert.equal(session.elapsed, session.timeLimit);
 });
+
+test("Suzuka hill height remains continuous across the road and during steering", () => {
+  const circuit = CURATED_CIRCUITS.find(({ id }) => id === "suzuka");
+  const flat = new FastTrack(circuit.points, TRACK_WIDTH);
+  const road = new FastTrack(circuit.points, TRACK_WIDTH,
+    fitElevationToLength(elevationForCircuit(circuit.id), flat.totalLength));
+  for (const lateral of [-6.5, 0, 6.5]) {
+    const camera = new ChaseCamera(1.8);
+    const car = new Car();
+    car.speed = 23;
+    let previous = null;
+    for (const [i, start] of road.samples.entries()) {
+      const end = road.samples[(i + 1) % road.samples.length];
+      const length = Math.hypot(end.x - start.x, end.z - start.z);
+      const steps = Math.ceil(length / 0.3);
+      for (let step = 0; step < steps; step++) {
+        const f = step / steps;
+        const progress = (start.distance + length * f) / road.totalLength;
+        const x = start.x + (end.x - start.x) * f + lateral * (start.nx + (end.nx - start.nx) * f);
+        const z = start.z + (end.z - start.z) * f + lateral * (start.nz + (end.nz - start.nz) * f);
+        const hint = road.project(x, z, progress).progress;
+        const y = road.roadHeight(x, z, hint);
+        car.position.set(x, y, z);
+        car.yaw = Math.atan2(start.tx + (end.tx - start.tx) * f, start.tz + (end.tz - start.tz) * f) +
+          0.48 * Math.sin(progress * Math.PI * 16);
+        car.pitch = Math.atan(road.roadGradeAt(x, z, car.yaw, hint));
+        camera.update(car, length / steps / car.speed, (px, pz) => road.cameraFloor(px, pz, hint));
+        const lens = camera.camera.position.y;
+        if (previous) {
+          assert.ok(Math.abs(y - previous.y) < 0.18, `body height jump at ${progress}, lateral ${lateral}`);
+          assert.ok(Math.abs(lens - previous.lens) < 0.3, `camera height jump at ${progress}, lateral ${lateral}`);
+        }
+        previous = { y, lens };
+      }
+    }
+  }
+});
+
+test("Suzuka's trained champion beats a 22.738 s benchmark without touching a wall", (t) => {
+  const circuit = CURATED_CIRCUITS.find(({ id }) => id === "suzuka");
+  const flat = new FastTrack(circuit.points, TRACK_WIDTH);
+  const road = new FastTrack(circuit.points, TRACK_WIDTH,
+    fitElevationToLength(elevationForCircuit(circuit.id), flat.totalLength));
+  t.mock.method(Math, "random", seededRandom(circuit.seed));
+  const trainer = new FastTrainer(road);
+  trainer.startObservation();
+  while (!trainer.observationDone) trainer.liveStep();
+  assert.ok(trainer.champion);
+  const replay = trainer.startPolicyLap(FastBrain.fromJSON(trainer.champion.toJSON()));
+  complete(replay);
+  assert.equal(replay.state.wallContacts, 0);
+  assert.equal(replay.crossingTime, trainer.bestCrossingTime);
+  assert.ok(replay.crossingTime < 22.738);
+  t.diagnostic(`Suzuka recorded ${replay.crossingTime.toFixed(3)} s against the 22.738 s benchmark`);
+});
