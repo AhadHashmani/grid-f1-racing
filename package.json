@@ -30,7 +30,6 @@
   },
   "dependencies": {
     "jolt-physics": "1.1.2",
-    "qrcode-generator": "^2.0.4",
     "three": "^0.187.0"
   }
 }
