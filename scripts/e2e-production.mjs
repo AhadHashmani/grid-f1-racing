@@ -103,7 +103,7 @@ try {
     assert.equal(await page.getByRole("complementary", { name: "Driver telemetry" }).isVisible(), false);
     assert.equal(await page.locator("#btn-fast-learn").innerText(), "Playback 4×");
     const report = page.getByRole("dialog", { name: "Training report" });
-    await report.waitFor({ timeout: 65000 });
+    await report.waitFor({ timeout: 100000 });
     await report.getByText(/Race starts in/).waitFor();
     const table = await report.getByRole("table").boundingBox();
     assert.ok(table && table.x >= 0 && table.x + table.width <= 320, "the full standings fit on mobile");

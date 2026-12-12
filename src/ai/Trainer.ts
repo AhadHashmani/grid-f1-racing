@@ -97,7 +97,7 @@ export class Trainer {
   }
 
   /** Advance the visible swarm and report the first validated policy for the current circuit. */
-  liveStep(steps = 4, deadline = Infinity) {
+  liveStep(steps = 4, deadline = Infinity, minimumSteps = 1) {
     const fast = this.fast;
     let generationDone = false;
     const previousTime = this.bestLapTime;
@@ -105,7 +105,7 @@ export class Trainer {
     if (fast) {
       const alreadyObserved = fast.observationDone;
       while (stepped < steps && !generationDone && !fast.observationDone &&
-          (stepped === 0 || performance.now() < deadline)) {
+          (stepped < minimumSteps || performance.now() < deadline)) {
         generationDone = fast.liveStep().generationDone;
         stepped++;
       }

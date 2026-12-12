@@ -931,7 +931,9 @@ export class Game {
     if (steps === 0) return;
     // Timed candidate evaluations do extra work alongside every swarm tick.
     const deadline = this.trainer.fast?.chasingBestTime ? performance.now() + 12 : Infinity;
-    const { stepped } = this.trainer.liveStep(steps, deadline);
+    // Keep advancing near real time even when a slower device exceeds the frame budget.
+    const minimumSteps = Math.ceil(dt / POLICY_STEP_SECONDS);
+    const { stepped } = this.trainer.liveStep(steps, deadline, minimumSteps);
     this.trainingAccumulator -= stepped * POLICY_STEP_SECONDS;
     this.sessionTime = session.elapsed;
     this.syncVisualFromFast();
