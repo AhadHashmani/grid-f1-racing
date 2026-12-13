@@ -20,6 +20,7 @@ export class TrainingLab {
   private readonly focus: HTMLElement;
   private readonly toggle: HTMLButtonElement;
   private readonly driverStats: HTMLElement;
+  private readonly model: HTMLElement;
   private readonly incident: HTMLElement;
   private readonly vehicle: HTMLElement[];
 
@@ -42,6 +43,7 @@ export class TrainingLab {
             <span id="lab-focus-label">Learner</span>
             <button type="button" class="wheel-btn" data-action="lab-focus">Watch a coach</button>
           </div>
+          <p class="lab-model" id="lab-model"></p>
           <p class="lab-driver-stats" id="lab-driver-stats"></p>
           <p class="lab-incident" id="lab-incident"></p>
           <dl class="lab-vehicle">
@@ -70,6 +72,7 @@ export class TrainingLab {
     this.focus = this.node.querySelector("#lab-focus-label")!;
     this.toggle = this.node.querySelector("button")!;
     this.driverStats = this.node.querySelector("#lab-driver-stats")!;
+    this.model = this.node.querySelector("#lab-model")!;
     this.incident = this.node.querySelector("#lab-incident")!;
     this.vehicle = [...this.node.querySelectorAll<HTMLElement>(".lab-vehicle dd")];
   }
@@ -91,6 +94,11 @@ export class TrainingLab {
       (trainer.imitationSamples + (session?.drivers.reduce((total, car) => total + car.updates, 0) ?? 0)).toLocaleString(),
       String(trainer.qualificationAttempts + trainer.paceTrials), trainer.trainingError?.toFixed(3) ?? "—"];
     this.metrics.forEach((cell, i) => { if (cell.textContent !== metrics[i]) cell.textContent = metrics[i]; });
+    const best = trainer.bestCrossingTime;
+    const model = `Neural network ${live.input.length} → ${live.hidden.length} → 3 · ${trainer.paceTrials} timed trials` +
+      (best === null ? "" : ` · best clean lap ${best.toFixed(2)} s`) +
+      (trainer.trainingError === null ? "" : ` · coach error ${trainer.trainingError.toFixed(3)}`);
+    if (this.model.textContent !== model) this.model.textContent = model;
     const coach = !agent.alive ? "Returning to the grid" : agent.coach ? "Coach drives"
       : live.coachBlend > 0 ? `Coach blend ${Math.round(live.coachBlend * 100)}%` : "Network drives";
     this.focus.textContent = `${agent.coach ? "Coach" : "Learner"} ${index + 1} · ${coach}`;

@@ -1,5 +1,58 @@
 import { RACING_LINE_NAMES } from "../sim/RacingLine";
 import type { FastTrainer } from "../sim/FastTrainer";
+import { FAST_INPUTS } from "../sim/FastTrainer";
+import { BRAIN_HIDDEN } from "../sim/driveParams";
+
+function weightCount(trainer: FastTrainer) {
+  const brain = trainer.champion;
+  return brain ? brain.w1.length + brain.b1.length + brain.w2.length + brain.b2.length
+    : FAST_INPUTS * BRAIN_HIDDEN + BRAIN_HIDDEN + BRAIN_HIDDEN * 3 + 3;
+}
+
+/** Best clean lap so far after each timed trial, so the report can show the model improving. */
+function bestSoFar(trainer: FastTrainer) {
+  let best = Infinity;
+  return trainer.paceResults.map((run) => {
+    if (run.time !== null && run.time < best) best = run.time;
+    return Number.isFinite(best) ? best : null;
+  });
+}
+
+function curveSvg(values: (number | null)[]) {
+  const points = values.map((value, i) => [i, value] as const).filter((p): p is readonly [number, number] => p[1] !== null);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 320 120");
+  svg.setAttribute("class", "learning-curve");
+  svg.setAttribute("role", "img");
+  if (points.length < 2) {
+    svg.setAttribute("aria-label", "Not enough clean timed trials to draw a learning curve");
+    return svg;
+  }
+  const lo = Math.min(...points.map((p) => p[1]));
+  const hi = Math.max(...points.map((p) => p[1]));
+  const x = (i: number) => 8 + (i / Math.max(1, values.length - 1)) * 250;
+  const y = (v: number) => 14 + (hi === lo ? 1 : (hi - v) / (hi - lo)) * 92;
+  const line = document.createElementNS(svg.namespaceURI, "polyline");
+  line.setAttribute("points", points.map(([i, v]) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" "));
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", "currentColor");
+  line.setAttribute("stroke-width", "2");
+  svg.append(line);
+  for (const [text, yPos] of [[`${hi.toFixed(2)} s`, 11], [`${lo.toFixed(2)} s`, 118]] as const) {
+    const label = document.createElementNS(svg.namespaceURI, "text");
+    label.setAttribute("x", "312");
+    label.setAttribute("y", String(yPos));
+    label.setAttribute("text-anchor", "end");
+    label.setAttribute("font-size", "9");
+    label.setAttribute("fill", "currentColor");
+    label.setAttribute("opacity", "0.7");
+    label.textContent = text;
+    svg.append(label);
+  }
+  svg.setAttribute("aria-label",
+    `Best clean lap fell from ${hi.toFixed(2)} s to ${lo.toFixed(2)} s over ${values.length} timed trials`);
+  return svg;
+}
 
 export function trainingReport(trainer: FastTrainer) {
   const session = trainer.observation!;
@@ -15,6 +68,8 @@ export function trainingReport(trainer: FastTrainer) {
     ["Time on track", `${Math.round(session.elapsed)} s`],
     ["Swarm crashes", session.crashCount.toLocaleString()],
     ["Quickest live lap", fastest.bestTime === null ? "None completed" : `${fastest.bestTime.toFixed(2)} s`],
+    ["Network", `${FAST_INPUTS} → ${BRAIN_HIDDEN} → 3`],
+    ["Trained weights", String(weightCount(trainer)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")],
   ];
   for (const [label, value] of facts) {
     const field = document.createElement("div");
@@ -70,6 +125,7 @@ export function trainingReport(trainer: FastTrainer) {
   view.innerHTML = `<label>Report view <select aria-label="Report view">
     <option value="standings">Standings</option><option value="drivers">Driver detail</option>
     <option value="trials">Timed trials</option><option value="session">Session totals</option>
+    <option value="model">The model</option><option value="curve">Learning curve</option>
   </select></label>`;
   const detail = document.createElement("div");
   detail.className = "report-grid";
@@ -102,7 +158,37 @@ export function trainingReport(trainer: FastTrainer) {
     detail.hidden = !grid.hidden;
     note.hidden = grid.hidden;
     detail.scrollTop = 0;
-    if (selected === "drivers") {
+    if (selected === "curve") {
+      const series = bestSoFar(trainer);
+      const first = series.find((v) => v !== null) ?? null;
+      const last = series.at(-1) ?? null;
+      const gain = first !== null && last !== null ? first - last : 0;
+      const summary = document.createElement("p");
+      summary.className = "report-note";
+      summary.textContent = first === null
+        ? "No clean timed trial yet."
+        : `Each timed trial is a candidate network driving a full lap. The curve is the best clean lap so far: ` +
+          `${first.toFixed(2)} s on the first clean trial, ${last!.toFixed(2)} s after ${series.length} trials ` +
+          `(${gain.toFixed(2)} s gained). Only candidates that lap faster without touching a wall replace the champion.`;
+      detail.replaceChildren(curveSvg(series), summary);
+    } else if (selected === "model") {
+      const champion = trainer.champion;
+      const improving = trainer.paceResults.filter((run) => run.personalBest).length;
+      table(["Stage", "How the network learns", "Measured here"], [
+        ["1 · Imitation", "An analytic coach drives; the network is trained by backpropagation (gradient steps on tanh layers) to copy its throttle, steering and braking from the sensor readings.",
+          `${trainer.imitationSamples.toLocaleString()} labelled examples`],
+        ["2 · Neuroevolution", "A swarm of networks drives from fresh weights. Wall hits are stored as crash lessons, and each retry updates the weights toward the corrective action.",
+          `${session.crashCount.toLocaleString()} crashes learned from`],
+        ["3 · Lap-time search", "Candidate networks are timed on full laps over different racing lines, braking points and steering gains. Improvements are kept, mutations that hit a wall are discarded.",
+          `${trainer.paceTrials} trials, ${improving} new records`],
+        ["4 · Frozen replay", "The champion's weights are frozen. The rival and Watch replay them with no coach input, so what you race is the learned policy.",
+          champion ? `${champion.racingLine ? RACING_LINE_NAMES[champion.racingLine] : "Centre"} line` : "Not qualified"],
+        ["Architecture", `${FAST_INPUTS} inputs (21 wall sensors plus speed, lateral offset, alignment, turn ahead, side bias, line bearing, corner speed), one tanh hidden layer of ${BRAIN_HIDDEN} neurons, 3 outputs (throttle, steering, brake).`,
+          `${weightCount(trainer).toLocaleString()} weights`],
+        ["Coach error", "Average gap between the network's commands and the coach's during imitation. Lower means the network has absorbed the coach's behaviour.",
+          trainer.trainingError === null ? "—" : trainer.trainingError.toFixed(3)],
+      ], "How the model learns and what it measured");
+    } else if (selected === "drivers") {
       table(["Driver", "Tries", "Avg lap", "Top km/h", "Lessons"], drivers.map((driver) => [
         `${driver.coach ? "Coach" : "Learner"} ${driver.id}`, driver.attempts,
         time(driver.cleanLaps ? driver.lapTimeTotal / driver.cleanLaps : null),

@@ -1233,3 +1233,6 @@ canvas {
   .race-sectors dl div { display: flex; align-items: baseline; gap: .35rem; }
   .race-sectors dd { margin: 0; color: #e8eef5; }
 }
+
+.learning-curve { width: 100%; height: auto; color: #6ce5d5; display: block; margin-bottom: 0.5rem; }
+.lab-model { font-size: 0.72rem; opacity: 0.75; margin: 0.4rem 0; }
