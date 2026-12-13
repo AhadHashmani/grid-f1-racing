@@ -52,7 +52,7 @@ const RAYS = DRIVE.rayCount;
 export const FAST_INPUTS = senseInputSize();
 export const POLICY_STEP_SECONDS = 1 / 48;
 /** Lap-time evolution-strategy candidates tried after the line/pace search. */
-const ES_TRIALS = 30;
+const ES_TRIALS = 12;
 
 export type LapControls = { throttle: number; steer: number; brake: number };
 
@@ -845,7 +845,7 @@ export class FastTrainer {
     // [line, DAgger pass, epochs]. Apex and Flow are the shortest paths, but each fit can crash,
     // so they get several fits; Tight is the longest path and never won a lap.
     const plans: readonly [LineChoice, number, number][] = [
-      [2, 2, 8], [1, 1, 8], [2, 0, 8], [2, 1, 8], [4, 1, 8], [4, 0, 8], [4, 2, 8],
+      [2, 2, 8], [2, 0, 8], [4, 1, 8], [4, 0, 8], [4, 2, 8],
       [5, 0, 8], [5, 2, 8], [5, 0, 16], [5, 1, 16], [4, 3, 6],
     ];
     for (const [line, pass, epochs] of plans) {
