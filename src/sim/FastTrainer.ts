@@ -842,11 +842,16 @@ export class FastTrainer {
   private *searchForPace(): Generator<void> {
     const finalists: FastBrain[] = [];
     if (this.incumbent) yield* this.timePaceCandidate(this.incumbent);
-    const plans: readonly [LineChoice, number][] = [[2, 2], [1, 1], [3, 2], [2, 0], [3, 0], [2, 1], [4, 1], [5, 0], [5, 2]];
-    for (const [line, pass] of plans) {
+    // [line, DAgger pass, epochs]. Apex and Flow are the shortest paths, but each fit can crash,
+    // so they get several fits; Tight is the longest path and never won a lap.
+    const plans: readonly [LineChoice, number, number][] = [
+      [2, 2, 8], [1, 1, 8], [2, 0, 8], [2, 1, 8], [4, 1, 8], [4, 0, 8], [4, 2, 8],
+      [5, 0, 8], [5, 2, 8], [5, 0, 16], [5, 1, 16], [4, 3, 6],
+    ];
+    for (const [line, pass, epochs] of plans) {
       const brain = FastBrain.centerlineSeed(FAST_INPUTS);
       brain.racingLine = line;
-      yield* this.distillPolicy(brain, line === 3 ? 7 : 8, pass, false);
+      yield* this.distillPolicy(brain, epochs, pass, false);
       yield* this.timePaceCandidate(brain);
       // A promising line can need a different steering gain even if its first lap crashes.
       if (line >= 3 || line === 2 && pass === 2) finalists.push(brain);
