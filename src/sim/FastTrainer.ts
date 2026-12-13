@@ -51,6 +51,8 @@ export type DriverTelemetry = {
 const RAYS = DRIVE.rayCount;
 export const FAST_INPUTS = senseInputSize();
 export const POLICY_STEP_SECONDS = 1 / 48;
+/** Lap-time evolution-strategy candidates tried after the line/pace search. */
+const ES_TRIALS = 60;
 
 export type LapControls = { throttle: number; steer: number; brake: number };
 
@@ -900,6 +902,43 @@ export class FastTrainer {
         weights[region * 3 + 1] += steer;
         weights[region * 3 + 2] += brake;
         yield* this.timePaceCandidate(candidate, this.preciseChampionTime);
+      }
+    }
+
+    // Lap-time evolution strategy over every weight: (1+1)-ES with 1/5-success-rule step size.
+    // Fitness is the real crossing time of a collision-free replay.
+    if (this.champion) yield* this.evolveLapTime(ES_TRIALS);
+  }
+
+  private *evolveLapTime(trials: number): Generator<void> {
+    let seed = 0x9e3779b9;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-9, rand()))) * Math.cos(2 * Math.PI * rand());
+    let sigma = 0.05;
+    let wins = 0;
+    let tried = 0;
+    for (let n = 0; n < trials; n++) {
+      const candidate = this.champion!.clone();
+      const density = n % 3 === 0 ? 1 : n % 3 === 1 ? 0.35 : 0.12;
+      const layers: readonly [Float32Array, number][] = [
+        [candidate.w2, 1], [candidate.b2, 1], [candidate.w1, 0.6], [candidate.b1, 0.6],
+      ];
+      for (const [arr, gain] of layers) {
+        for (let i = 0; i < arr.length; i++) {
+          if (rand() < density) arr[i] = Math.max(-2.5, Math.min(2.5, arr[i] + gauss() * sigma * gain));
+        }
+      }
+      const before = this.preciseChampionTime;
+      yield* this.timePaceCandidate(candidate, before + 0.02);
+      tried++;
+      if (this.preciseChampionTime < before) wins++;
+      if (tried === 8) {
+        sigma = Math.max(0.006, Math.min(0.12, sigma * (wins / tried > 0.2 ? 1.35 : 0.72)));
+        tried = 0;
+        wins = 0;
       }
     }
   }
