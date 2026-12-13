@@ -52,7 +52,7 @@ const RAYS = DRIVE.rayCount;
 export const FAST_INPUTS = senseInputSize();
 export const POLICY_STEP_SECONDS = 1 / 48;
 /** Lap-time evolution-strategy candidates tried after the line/pace search. */
-const ES_TRIALS = 60;
+const ES_TRIALS = 30;
 
 export type LapControls = { throttle: number; steer: number; brake: number };
 
