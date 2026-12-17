@@ -2,11 +2,13 @@
  * Capture walkthrough screenshots: random map + training swarm vs walls.
  */
 import { chromium } from "playwright";
-import { mkdirSync } from "fs";
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "vite";
 
 const PORT = 3853;
-const OUT = "/opt/cursor/artifacts";
+const OUT = process.env.GRID_DEMO_OUTPUT || join(tmpdir(), "grid-demo-shots");
 mkdirSync(OUT, { recursive: true });
 
 const root = new URL("..", import.meta.url).pathname;
