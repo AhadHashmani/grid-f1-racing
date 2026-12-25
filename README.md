@@ -1,8 +1,23 @@
 # GRID — F1 Neuro Racing
 
-[Play GRID on GitHub Pages](https://ahadhashmani.github.io/grid-f1-racing/)
+**[▶ Play GRID in your browser](https://ahadhashmani.github.io/grid-f1-racing/)**
 
-Shape a circuit, watch a swarm of neural cars train, then race the fastest validated model.
+Shape a circuit, watch a swarm of neural-network cars train, then race the fastest validated model. Everything runs in the browser: training, evaluation and the race all use the same fixed-step lap simulation.
+
+## Highlights
+
+- **Neural drivers.** Each car is driven by a small neural network. It takes 28 inputs (21 wall-sensor rays plus 7 readings about its motion and the approaching racing line), passes them through a hidden layer of 24 tanh units, and outputs throttle, steering and braking.
+- **Learning from coaches and crashes.** An analytic coach generates driving examples, and learners copy them with one-step backpropagation. After wall impacts the cars save corrections, and crash memories carry over to cloned and bred drivers.
+- **Neuroevolution.** A population of drivers (32 by default) trains in swarm, imitation and validation phases. Elites and their crash memories are kept, and new drivers are bred from elites with mutation.
+- **Lap-time search.** After qualifying, timed trials compare policies on several racing lines and fine-tune braking and steering. A lap-time evolution strategy then searches for faster weights. Timed runs freeze the candidate's weights and give it no coaching, and only clean crossings count. The fastest clean lap becomes the champion.
+- **Tracks.** Pick a curated circuit (Monza, Spa, Suzuka, Silverstone, Montreal, Singapore, Austin, Interlagos, Corkscrew Hills, Infinity Loop) or drag the control points to build your own.
+- **Learning Lab.** Watch the focused car's wall sensors, inputs, hidden activations, and raw vs applied controls, and compare a learner with a coach.
+- **Race the champion.** Drive against the saved model under the same physics, with a sector time split, pace for both cars and wall-impact counts.
+- **Tested and deployed by CI.** Policy, collision, curated-circuit and browser tests run in GitHub Actions with Playwright, and passing builds on `main` publish to GitHub Pages.
+
+## Stack
+
+TypeScript · Three.js · Vite · Jolt Physics (WebAssembly, crash debris) · Effekseer (impact effect) · Playwright · GitHub Actions
 
 ## Run locally
 
